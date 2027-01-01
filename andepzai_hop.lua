@@ -198,11 +198,33 @@ local function getServerBrowser()
  if browser and browser:IsA("RemoteFunction") then return browser end
 end
 
-local function invokeServerBrowser(target)
+local function waitForServerBrowser(timeout)
  local browser=getServerBrowser()
+ if browser then return browser end
+ local replicated=game:GetService("ReplicatedStorage")
+ local ok,found=pcall(function()
+  return replicated:WaitForChild(GAME_CONFIG.serverBrowser.RemoteName,timeout or 1)
+ end)
+ if ok and found and found:IsA("RemoteFunction") then return found end
+end
+
+local function invokeServerBrowser(target)
+ if type(target)~="string" or #target==0 or #target>256 then return false,"Mã máy chủ không hợp lệ" end
+ local browser=waitForServerBrowser(2)
  if not browser then return false,"Thiếu ReplicatedStorage."..GAME_CONFIG.serverBrowser.RemoteName end
  local ok,result=pcall(function() return browser:InvokeServer("teleport",target) end)
  if not ok then return false,tostring(result) end
+ if result==false then return false,"__ServerBrowser từ chối máy chủ" end
+ return true,result
+end
+
+local function invokeCommF(target)
+ if type(target)~="string" or #target==0 or #target>256 then return false,"Token không hợp lệ" end
+ local comm=getCommF()
+ if not comm then return false,"Thiếu ReplicatedStorage.Remotes.CommF_" end
+ local ok,result=pcall(function() return comm:InvokeServer("teleport",target) end)
+ if not ok then return false,tostring(result) end
+ if result==false then return false,"CommF_ từ chối token" end
  return true,result
 end
 
@@ -258,7 +280,7 @@ local function buildUI()
  local symbols={
   hop="↗",task="✓",close="×",hide="−",blade="⚔",boss="♢",refresh="↻",
   play="▶",event="◇",source="▥",auto="ϟ",lever="╱",race="◇",music="♫",
-  dual="⚔",torch="♨",server="▣",search="⌕",list="☷",bell="◉",settings="⚙",
+  dual="⚔",torch="♨",server="▣",search="⌕",list="☷",bell="◉",settings="⚙",swords="⚔",
  }
  local function glyph(parent,name,color)
   local g=title(parent,symbols[name] or "•",U(0,0,.5,-11),px(22,22),20,color)
@@ -286,20 +308,26 @@ local function buildUI()
  local scale=make("UIScale",shell,{Scale=1})
  local panel=make("CanvasGroup",shell,{Size=U(1,0,1,0),BackgroundTransparency=1,GroupTransparency=1,ZIndex=2,ClipsDescendants=true})
  local function control(parent,label,pos,size,fn,icon,accent)
-  local o=round(make("TextButton",parent,{Text=label,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=accent and ink or pale,BackgroundColor3=accent and gold or rgb(35,44,61),BackgroundTransparency=accent and 0 or .035,BorderSizePixel=0,AutoButtonColor=false}),11)
+  local normal=accent and gold or rgb(24,32,48)
+  local pressed=accent and rgb(255,228,137) or rgb(43,57,82)
+  local o=round(make("TextButton",parent,{Text=label,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=accent and ink or pale,TextYAlignment=Enum.TextYAlignment.Center,BackgroundColor3=normal,BackgroundTransparency=accent and 0 or .015,BorderSizePixel=0,AutoButtonColor=false}),12)
   if icon then
    local g=glyph(o,icon,accent and ink or gold)
    if label=="" and (icon=="hide" or icon=="close") then g.Position=U(.5,-10,.5,-10)
    else
-    make("UIPadding",o,{PaddingLeft=UDim.new(0,43),PaddingRight=UDim.new(0,11)})
-    g.Position=U(0,-31,.5,-10)
+    local iconBox=round(box(o,px(9,7),px(28,28),accent and rgb(255,222,123) or rgb(10,16,29),0),9)
+    iconBox.ZIndex=o.ZIndex+1
+    g.Parent=iconBox
+    g.Position=U(0,0,0,0)
+    g.Size=U(1,0,1,0)
     o.TextXAlignment=Enum.TextXAlignment.Left
+    make("UIPadding",o,{PaddingLeft=UDim.new(0,47),PaddingRight=UDim.new(0,11)})
    end
   end
   local stroke=make("UIStroke",o,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=gold,Transparency=1,Thickness=1.4})
   local function press(down)
    ease(stroke,.14,{Transparency=down and .1 or 1})
-   ease(o,.16,{BackgroundColor3=down and (accent and rgb(255,236,161) or rgb(76,89,112)) or (accent and gold or rgb(35,44,61))})
+   ease(o,.16,{BackgroundColor3=down and pressed or normal})
   end
   o.MouseButton1Down:Connect(function() press(true) end)
   o.MouseButton1Up:Connect(function() press(false) end)
@@ -456,6 +484,30 @@ local function buildUI()
   make("UIListLayout",o,{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
   return o
  end
+ local function serverRow(parent,number,nameText,metaText,fn)
+  local row=round(box(parent,px(0,0),U(1,-6,0,70),rgb(17,25,39),.01),14)
+  row.Name="ADZServerRow"
+  local edge=make("UIStroke",row,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(77,96,126),Transparency=.52,Thickness=1})
+  local marker=round(box(row,px(10,12),px(32,32),rgb(10,17,29),.02),10)
+  make("UIStroke",marker,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=gold,Transparency=.28,Thickness=1})
+  local numberText=title(marker,string.format("%02d",number),px(0,0),U(1,0,1,0),11,gold)
+  numberText.TextXAlignment=Enum.TextXAlignment.Center numberText.TextYAlignment=Enum.TextYAlignment.Center
+  local name=title(row,nameText or "Máy chủ",px(53,10),U(1,-145,0,21),14,pale)
+  name.TextTruncate=Enum.TextTruncate.AtEnd
+  local meta=title(row,metaText or "",px(53,35),U(1,-145,0,18),11,rgb(165,181,205))
+  meta.TextTruncate=Enum.TextTruncate.AtEnd
+  local joinButton=control(row,"Vào",U(1,-88,0.5,-18),px(76,36),fn,"play",true)
+  joinButton.ZIndex=3
+  row.MouseEnter:Connect(function()
+   ease(edge,.14,{Transparency=.12,Color=gold})
+   ease(row,.14,{BackgroundColor3=rgb(22,33,52)})
+  end)
+  row.MouseLeave:Connect(function()
+   ease(edge,.14,{Transparency=.52,Color=rgb(77,96,126)})
+   ease(row,.14,{BackgroundColor3=rgb(17,25,39)})
+  end)
+  return row
+ end
  local filters,results=pane(hop),round(box(hop,px(0,0),px(1,1),rgb(9,14,24),.04),14)
  local heading=title(results,"Máy chủ phù hợp",px(14,5),U(1,-28,0,28),15)
  local list=scroll(results)
@@ -577,7 +629,7 @@ local function buildUI()
  local function resize()
   local v=screen.AbsoluteSize
   wide=v.X>v.Y*1.15
-  local w,h=wide and 754 or 420,wide and 386 or 686
+  local w,h=wide and 980 or 430,wide and 540 or 700
   shell.Size=px(w,h)
   zoom=preferences.size*math.max(.1,math.min(1.14,(v.X-18)/w,(v.Y-12)/h))
   shell.AnchorPoint=Vector2.new(32/w,25/h)
@@ -621,7 +673,7 @@ local function buildUI()
  end
  screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
  resize()
- return {switchFarm=switchFarm,network=network,shortcuts=shortcuts,info=info,jobBox=jobBox,battle=battle,goals=goals,fold=fold,showPage=showPage,appearance=appearance,fallback=fallback,badge=badge,status=status,control=control,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize}
+  return {switchFarm=switchFarm,network=network,shortcuts=shortcuts,info=info,jobBox=jobBox,battle=battle,goals=goals,fold=fold,showPage=showPage,appearance=appearance,fallback=fallback,badge=badge,status=status,control=control,serverRow=serverRow,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize}
 end
 local ui=buildUI()
 local control,status,badge,list=ui.control,ui.status,ui.badge,ui.list
@@ -648,7 +700,7 @@ local seen=hopHistory
 local latestRows={}
 local function clear()
  ui.empty.Visible=true ui.heading.Text="Máy chủ phù hợp"
- for _,v in ipairs(list:GetChildren()) do if v:IsA("TextButton") then v:Destroy() end end
+ for _,v in ipairs(list:GetChildren()) do if v:IsA("TextButton") or v.Name=="ADZServerRow" then v:Destroy() end end
  list.CanvasPosition=Vector2.zero list.CanvasSize=px(0,0)
  latestRows={}
 end
@@ -690,21 +742,39 @@ join=function(row)
  if pending or not screen.Parent then return end
  if type(row)~="table" then status.Text="Job ID không hợp lệ" return end
  local target=row.joinId or row.id
- if row.transport=="CommF" or (not target and row.token) then
-  local comm=getCommF()
-  if not comm then status.Text=(row.source=="Q" and "Quantum" or "RealKid").." cần ReplicatedStorage.Remotes.CommF_ để hop" return end
+ if row.t and os.time()-row.t>600 then status.Text="Đã cũ. Nhấn Làm mới." return end
+ if row.transport=="CommF" or row.token then
+  if type(target)~="string" or #target==0 then status.Text="Token máy chủ không hợp lệ" return end
   if not queueReload() then return end
   pending=row
-  status.Text="Đang gửi "..(row.source=="Q" and "Quantum" or "RealKid").." token "..tostring(row.token or target):sub(1,16).."…"
+  local provider=row.source=="Q" and "Quantum" or "RealKid"
+  status.Text="Đang thử __ServerBrowser với "..provider.." token "..tostring(row.token or target):sub(1,16).."…"
   seen[row.id]=true
-  task.delay(15,function() failed(row,(row.source=="Q" and "Quantum" or "RealKid").." không xác nhận chuyển máy") end)
-  local remoteOk,remoteError=pcall(function() comm:InvokeServer("teleport",target or row.token) end)
-  if not remoteOk then failed(row,(row.source=="Q" and "Quantum" or "RealKid").." token không được chấp nhận: "..tostring(remoteError):sub(1,45)) end
+  task.delay(15,function() failed(row,provider.." không xác nhận chuyển máy") end)
+  local browserOk,browserError=invokeServerBrowser(target)
+  if browserOk then
+   status.Text="Đã gửi "..provider.." token qua __ServerBrowser"
+   return
+  end
+  if valid(target) then
+   local teleportOk,teleportError=pcall(function() tp:TeleportToPlaceInstance(game.PlaceId,target,me) end)
+   if teleportOk then
+    status.Text="Đã gửi "..provider.." UUID qua TeleportService"
+    return
+   end
+   browserError=tostring(browserError).." / TeleportService: "..tostring(teleportError)
+  end
+  status.Text="__ServerBrowser không nhận token • thử CommF_"
+  local commOk,commError=invokeCommF(row.token or target)
+  if commOk then
+   status.Text="Đã gửi "..provider.." token qua CommF_"
+   return
+  end
+  failed(row,(provider.." join thất bại: "..tostring(browserError).." / "..tostring(commError)):sub(1,125))
   return
  end
  if not target or not valid(target) then status.Text="Job ID không hợp lệ" return end
  if target:lower()==game.JobId:lower() then status.Text="Bạn đang ở máy chủ này" return end
- if row.t and os.time()-row.t>600 then status.Text="Đã cũ. Nhấn Làm mới." return end
  if not queueReload() then return end
  pending=row
  status.Text="Đang vào "..target:sub(1,8)
@@ -724,12 +794,7 @@ end
 local function rejoin()
  if running or pending then status.Text="Đang có tác vụ khác" return end
  local ok,err
- local browser=getServerBrowser()
- if browser then
-  ok,err=invokeServerBrowser(game.JobId)
- else
-  ok,err=pcall(function() tp:Teleport(game.PlaceId,me) end)
- end
+ ok,err=invokeServerBrowser(game.JobId)
  if not ok then
   local fallbackOk,fallbackError=pcall(function() tp:Teleport(game.PlaceId,me) end)
   if fallbackOk then ok=true else err=tostring(err).." / TeleportService: "..tostring(fallbackError) end
@@ -737,7 +802,7 @@ local function rejoin()
  status.Text=ok and "Đang rejoin máy chủ hiện tại" or "Rejoin thất bại: "..tostring(err):sub(1,55)
 end
 local failure=tp.TeleportInitFailed:Connect(function(p,result)
- if p==me and pending then failed(pending,"Vào thất bại: "..result.Name) end
+ if p==me and pending then failed(pending,"Vào thất bại: "..tostring(result and result.Name or result)) end
 end)
 screen.Destroying:Connect(function() revision=revision+1 auto=false failure:Disconnect() end)
 local function requestJson(url)
@@ -934,17 +999,14 @@ local function refresh(trigger)
  local summary=#rows.." máy chủ • "..errors.." lỗi • "..late.." quá hạn • "..(accepted or 0).." nhận / "..(rejected or 0).." bỏ"
  if failures and failures[1] then summary=summary.." • "..failures[1] end
  status.Text=summary
- list.CanvasSize=px(0,math.min(#rows,80)*63)
+ list.CanvasSize=px(0,math.min(#rows,80)*76)
  for n=1,math.min(#rows,80) do
   local r=rows[n]
   local age=r.t and math.max(0,math.floor(os.time()-r.t)).."s" or "?"
-  local action=r.joinId and "Vào  ›" or "Kiểm tra  ›"
-  local b=control(list,action,px(0,0),U(1,-6,0,57),function() join(r) end)
-  b.LayoutOrder=n b.TextXAlignment=Enum.TextXAlignment.Right b.TextColor3=rgb(255,201,74)
-  make("UIPadding",b,{PaddingRight=UDim.new(0,12)})
-  ui.title(b,r.name or r.label,px(12,6),U(1,-115,0,21),14)
-  local kind=r.source=="RK" and "RealKid token" or r.source=="Q" and "Quantum token" or r.source=="Q+RK" and "Quantum + RealKid" or r.transport=="ServerBrowser" and "Teddy server browser" or "Roblox UUID"
-  ui.title(b,(r.count or "?").." người   ·   "..(r.ping and r.ping.."ms" or "ping ?").."   ·   "..age.."   ·   "..kind,px(12,29),U(1,-112,0,20),12,rgb(183,198,219))
+  local kind=r.source=="RK" and "RealKid" or r.source=="Q" and "QuantumOnyx" or r.source=="Q+RK" and "Quantum + RealKid" or r.transport=="ServerBrowser" and "Teddy server browser" or "Roblox UUID"
+  local meta=(r.count or "?").." người   ·   "..(r.ping and r.ping.."ms" or "ping ?").."   ·   "..age.."   ·   "..kind
+  local row=ui.serverRow(list,n,r.name or r.label,meta,function() join(r) end)
+  row.LayoutOrder=n
  end
  if trigger=="random" or trigger=="least" or trigger=="target" then
   local candidates={}
