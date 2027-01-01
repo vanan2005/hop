@@ -86,7 +86,7 @@ local function buildUI()
  local tween=game:GetService("TweenService")
  local gold,ink,pale,muted=rgb(255,201,74),rgb(19,23,32),rgb(242,245,251),rgb(166,180,201)
  local function ease(o,t,props)
-  tween:Create(o,TweenInfo.new(t,Enum.EasingStyle.Quart,Enum.EasingDirection.Out),props):Play()
+  tween:Create(o,TweenInfo.new(t*preferences.speed,Enum.EasingStyle.Quart,Enum.EasingDirection.Out),props):Play()
  end
  local function round(o,n)
   make("UICorner",o,{CornerRadius=UDim.new(0,n)})
@@ -257,7 +257,7 @@ local function buildUI()
  status.TextWrapped=true
  local line=box(panel,U(0,178,1,-48),U(1,-196,0,1),muted,.78)
  local function pane(p) return box(p,px(0,0),U(1,0,1,0),ink,1) end
- local names={"Server","Auto Hop","Farm","Hop thủ công","Thông báo","Cài đặt"}
+ local names={"Máy chủ","Auto Hop","Trang bị","Hop thủ công","Thông báo","Cài đặt"}
  local subtitles={"Phiên hiện tại và nguồn dữ liệu","Chọn sự kiện và tìm máy chủ","Trang bị, boss và vật phẩm","Vào máy chủ bằng Job ID","Nhật ký phiên hiện tại","Máy chủ và giao diện"}
  local hints={"Thông tin máy chủ hiện tại",status.Text,"Chọn vũ khí trước khi bắt đầu","Chỉ nhập Job ID của cùng bản đồ","Chỉ lưu trong phiên này","Thay đổi tự áp dụng"}
  local captions={}
@@ -273,7 +273,11 @@ local function buildUI()
   for i,b in ipairs(tabs) do
    pages[i].Visible=i==n
    captions[i].TextColor3=i==n and gold or muted
-   b.BackgroundTransparency=i==n and .15 or 1
+   b.BackgroundTransparency=i==n and .08 or 1
+   for _,line in ipairs(icons[i]:GetChildren()) do
+    if line:IsA("Frame") then line.BackgroundColor3=i==n and gold or muted end
+    if line:IsA("ImageLabel") then line.ImageColor3=i==n and gold or muted end
+   end
   end
   local x,y=wide and 178 or 14,wide and 65 or 110
   pages[n].Position=px(x+8,y)
@@ -307,7 +311,7 @@ local function buildUI()
  local goals=pane(farm)
  local quest=farm
  local function scroll(parent)
-  local o=make("ScrollingFrame",parent,{Active=true,ScrollingEnabled=true,BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=5,ScrollBarImageColor3=gold,AutomaticCanvasSize=Enum.AutomaticSize.None,CanvasSize=px(0,0),Size=U(1,0,1,0),ScrollingDirection=Enum.ScrollingDirection.Y})
+  local o=make("ScrollingFrame",parent,{Active=true,ScrollingEnabled=true,BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=8,ScrollBarImageColor3=gold,AutomaticCanvasSize=Enum.AutomaticSize.None,CanvasSize=px(0,0),Size=U(1,0,1,0),ScrollingDirection=Enum.ScrollingDirection.Y})
   make("UIListLayout",o,{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
   return o
  end
@@ -347,70 +351,60 @@ local function buildUI()
  local query=round(make("TextBox",overlay,{Position=px(14,48),Size=U(1,-28,0,41),PlaceholderText="Tìm theo tên…",Text="",ClearTextOnFocus=false,TextSize=15,Font=Enum.Font.GothamMedium,BackgroundColor3=rgb(34,40,52),TextColor3=pale,PlaceholderColor3=muted,BorderSizePixel=0}),10)
  local options=scroll(overlay)
  options.Position=px(14,99) options.Size=U(1,-28,1,-159)
- local page,count,items,selected,callback=1,0,{},0,nil
- local indicator=title(overlay,"",U(.5,-64,1,-52),px(128,40),14,muted)
- indicator.TextXAlignment=Enum.TextXAlignment.Center
+ local items,selected,callback={},0,nil
+ local indicator=title(overlay,"",U(0,18,1,-50),U(1,-154,0,38),14,muted)
  local function dismiss()
-  overlay.Visible=false
   callback=nil
+  overlay.Visible=false
   if query:IsFocused() then query:ReleaseFocus() end
  end
  control(overlay,"",U(1,-51,0,5),px(40,38),dismiss,"close")
- local touch,startPoint,blockUntil=nil,nil,0
+ local accents={}
+ for base,letters in pairs({
+  a="áàảãạăắằẳẵặâấầẩẫậÁÀẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬ",
+  e="éèẻẽẹêếềểễệÉÈẺẼẸÊẾỀỂỄỆ",i="íìỉĩịÍÌỈĨỊ",
+  o="óòỏõọôốồổỗộơớờởỡợÓÒỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢ",
+  u="úùủũụưứừửữựÚÙỦŨỤƯỨỪỬỮỰ",y="ýỳỷỹỵÝỲỶỸỴ",d="đĐ"
+ }) do
+  for letter in letters:gmatch(utf8.charpattern) do accents[letter]=base end
+ end
+ local function normalizeSearch(value)
+  local plain=value:lower():gsub(utf8.charpattern,accents)
+  return plain:match("^%s*(.-)%s*$")
+ end
  local function render()
-  for _,b in ipairs(options:GetChildren()) do if b:IsA("TextButton") then b:Destroy() end end
-  local find=query.Text:lower():match("^%s*(.-)%s*$")
-  local matches={}
-  for i,s in ipairs(items) do if s:lower():find(find,1,true) then matches[#matches+1]=i end end
-  count=math.max(1,math.ceil(#matches/4))
-  page=math.max(1,math.min(page,count))
-  indicator.Text=#matches==0 and "Không tìm thấy" or page.." / "..count
-  local rows=0
-  for j=(page-1)*4+1,math.min(page*4,#matches) do
-   local id=matches[j]
-   local btn=control(options,items[id],px(0,0),U(1,-9,0,44),function()
-    if os.clock()<blockUntil or (touch and math.abs(touch.Position.Y-startPoint.Y)>25) then return end
-    local pick=callback
-    if not pick then return end
-    dismiss()
-    pick(id)
-   end,nil,id==selected)
-   rows=rows+1 btn.LayoutOrder=rows
+  for _,row in ipairs(options:GetChildren()) do
+   if row:IsA("TextButton") then row:Destroy() end
   end
-  options.CanvasSize=px(0,rows*50)
+  local term=normalizeSearch(query.Text)
+  local rows=0
+  for i,name in ipairs(items) do
+   if normalizeSearch(name):find(term,1,true) then
+    local id=i
+    local btn=control(options,name,px(0,0),U(1,-12,0,50),function()
+     local pick=callback
+     if not pick then return end
+     dismiss()
+     pick(id)
+    end,nil,id==selected)
+    rows=rows+1
+    btn.LayoutOrder=rows
+   end
+  end
+  indicator.Text=rows==0 and "Không tìm thấy" or rows.." / "..#items.." lựa chọn"
+  options.CanvasSize=px(0,rows*56)
   options.CanvasPosition=Vector2.zero
  end
- local function turn(delta)
-  if page+delta>=1 and page+delta<=count then page=page+delta render() end
- end
- control(overlay,"‹  Trước",U(0,14,1,-52),px(108,41),function()turn(-1)end)
- control(overlay,"Sau  ›",U(1,-122,1,-52),px(108,41),function()turn(1)end)
- local inputService=game:GetService("UserInputService")
- local began=inputService.InputBegan:Connect(function(input)
-  if not overlay.Visible or input.UserInputType~=Enum.UserInputType.Touch then return end
-  local point,origin,size=input.Position,options.AbsolutePosition,options.AbsoluteSize
-  if point.X>=origin.X and point.X<=origin.X+size.X and point.Y>=origin.Y and point.Y<=origin.Y+size.Y then
-   touch=input startPoint=point
-  end
+ control(overlay,"Xóa tìm kiếm",U(1,-142,1,-53),px(128,41),function()
+  query.Text=""
+  if query:IsFocused() then query:ReleaseFocus() end
  end)
- local ended=inputService.InputEnded:Connect(function(input)
-  if touch~=input then return end
-  touch=nil
-  if not overlay.Visible then return end
-  local dx,dy=input.Position.X-startPoint.X,input.Position.Y-startPoint.Y
-  if math.abs(dy)>34 and math.abs(dy)>math.abs(dx) then
-   blockUntil=os.clock()+.18
-   turn(dy<0 and 1 or -1)
-  end
- end)
- screen.Destroying:Connect(function() began:Disconnect() ended:Disconnect() end)
  query:GetPropertyChangedSignal("Text"):Connect(function()
-  if callback then page=1 render() end
+  if callback then render() end
  end)
  local function choose(name,labels,current,onPick)
-  touch=nil blockUntil=0 callback=nil query.Text=""
+  callback=nil query.Text=""
   caption.Text=name items=labels selected=current or 0 callback=onPick
-  page=math.max(1,math.ceil(selected/4))
   render()
   overlay.Visible=true overlay.Position=px(7,17)
   ease(overlay,.2,{Position=px(7,6)})
@@ -441,7 +435,7 @@ local function buildUI()
    b.Position=wide and px(0,(i-1)*45) or U((i-1)/6,0,0,0)
    b.Size=wide and px(140,41) or U(1/6,-2,0,41)
    captions[i].TextSize=wide and 14 or 10
-   captions[i].Text=wide and names[i] or ({"Server","Auto","Farm","Thủ công","Tin","Cài đặt"})[i]
+   captions[i].Text=wide and names[i] or ({"Máy chủ","Auto","Trang bị","Thủ công","Tin","Cài đặt"})[i]
    icons[i].Position=wide and U(0,11,.5,-10) or U(.5,-10,0,1)
    captions[i].Position=px(wide and 40 or 0,wide and 0 or 20)
    captions[i].Size=U(1,wide and -42 or 0,1,wide and 0 or -20)
@@ -667,7 +661,9 @@ end
 local interval,nextPoll=30,0
 local function save()
  local ok=pcall(function()
-  writefile(prefsFile,http:JSONEncode({speed=preferences.speed,size=preferences.size,glass=preferences.glass,interval=interval,low=low,index=index,mode=mode}))
+  local encoded=http:JSONEncode({speed=preferences.speed,size=preferences.size,glass=preferences.glass,interval=interval,low=low,index=index,mode=mode})
+  writefile(prefsFile,encoded)
+  assert(readfile(prefsFile)==encoded)
  end)
  return ok
 end
@@ -734,7 +730,7 @@ field(ui.settings,"Nguồn và phiên",22,function() ui.showPage(1) end,"server"
 label(ui.settings,"CHU KỲ AUTO HOP",72)
 periodButton=field(ui.settings,interval.." giây",94,function()
  ui.choose("Tần suất quét",{"30 giây","60 giây","120 giây"},interval==30 and 1 or interval==60 and 2 or 3,function(i)
-  interval=({30,60,120})[i] nextPoll=os.clock()+interval periodButton.Text=interval.." giây" status.Text=save() and "Đã lưu chu kỳ" or "Đã áp dụng trong phiên"
+  interval=({30,60,120})[i] nextPoll=os.clock()+interval periodButton.Text=interval.." giây" status.Text=save() and "Đã lưu chu kỳ" or "Đã áp dụng • chưa xác minh lưu"
  end)
 end,"refresh")
 label(ui.settings,"SAU KHI ĐỔI MÁY CHỦ",145)
@@ -758,7 +754,7 @@ local function preference(key,name,y,values,names,icon)
    button.Text=name.." • "..names[i]
    ui.resize()
    local ok=save()
-   status.Text=ok and "Đã lưu giao diện" or "Đã áp dụng cho phiên này"
+   status.Text=ok and "Đã lưu giao diện" or "Đã áp dụng • chưa xác minh lưu"
   end)
  end,icon)
 end
@@ -1212,3 +1208,4 @@ while screen.Parent do
  if not auto or busy then nextPoll=os.clock()+interval
  elseif os.clock()>=nextPoll then refresh(true) nextPoll=os.clock()+interval end
 end
+
