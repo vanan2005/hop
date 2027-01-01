@@ -355,7 +355,7 @@ local function buildUI()
   local pressed=accent and rgb(255,228,137) or rgb(43,57,82)
   local textColor=accent and ink or pale
   local o=round(make("TextButton",parent,{Text=label,TextTransparency=1,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=textColor,TextYAlignment=Enum.TextYAlignment.Center,BackgroundColor3=normal,BackgroundTransparency=accent and 0 or .015,BorderSizePixel=0,AutoButtonColor=false}),12)
-  local display=make("TextLabel",o,{Name="ADZControlLabel",Position=icon and label~="" and px(48,0) or px(12,0),Size=icon and label~="" and U(1,-60,1,0) or U(1,-24,1,0),Text=label,TextSize=14,TextColor3=textColor,Font=Enum.Font.GothamMedium,TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Center,BackgroundTransparency=1,Visible=label~="",ZIndex=o.ZIndex+1})
+  local display=make("TextLabel",o,{Name="ADZControlLabel",Position=icon and px(48,0) or px(12,0),Size=icon and U(1,-60,1,0) or U(1,-24,1,0),Text=label,TextSize=14,TextColor3=textColor,Font=Enum.Font.GothamMedium,TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Center,BackgroundTransparency=1,Visible=label~="",ZIndex=o.ZIndex+1})
   o:GetPropertyChangedSignal("Text"):Connect(function()
    display.Text=o.Text
    display.Visible=o.Text~=""
@@ -372,9 +372,14 @@ local function buildUI()
     g.ZIndex=iconBox.ZIndex+1
    end
   end
-  local stroke=make("UIStroke",o,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=gold,Transparency=1,Thickness=1.4})
+  if icon and label~="" then
+   make("UIGradient",o,{Rotation=88,Color=ColorSequence.new(rgb(255,255,255),accent and rgb(255,214,160) or rgb(197,207,233))})
+   o.Font=Enum.Font.GothamBold
+  end
+  local rest=icon and .76 or 1
+  local stroke=make("UIStroke",o,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=accent and gold or muted,Transparency=rest,Thickness=1})
   local function press(down)
-   ease(stroke,.14,{Transparency=down and .1 or 1})
+   ease(stroke,.14,{Transparency=down and .1 or rest})
    ease(o,.16,{BackgroundColor3=down and pressed or normal})
   end
   o.MouseButton1Down:Connect(function() press(true) end)
@@ -567,7 +572,7 @@ local function buildUI()
   name.TextTruncate=Enum.TextTruncate.AtEnd
   local meta=title(row,metaText or "",px(53,35),U(1,-145,0,18),11,rgb(165,181,205))
   meta.TextTruncate=Enum.TextTruncate.AtEnd
-  local joinButton=control(row,"Vào",U(1,-88,0.5,-18),px(76,36),fn,"play",true)
+  local joinButton=control(row,"Chọn",U(1,-88,0.5,-18),px(76,36),fn,nil,true)
   joinButton.ZIndex=3
   row.MouseEnter:Connect(function()
    ease(edge,.14,{Transparency=.12,Color=gold})
@@ -577,7 +582,7 @@ local function buildUI()
    ease(edge,.14,{Transparency=.52,Color=rgb(77,96,126)})
    ease(row,.14,{BackgroundColor3=rgb(17,25,39)})
   end)
-  return row
+  return row,joinButton
  end
  local filters,results=pane(hop),round(box(hop,px(0,0),px(1,1),rgb(9,14,24),.04),14)
  local heading=title(results,"Máy chủ phù hợp",px(14,5),U(1,-28,0,28),15)
@@ -650,7 +655,7 @@ local function buildUI()
  end
  local function normalizeSearch(value)
   local plain=value:lower():gsub(utf8.charpattern,accents)
-  return plain:match("^%s*(.-)%s*$")
+  return (plain:gsub("%s+",""))
  end
  local function render()
   for _,row in ipairs(options:GetChildren()) do
@@ -666,7 +671,7 @@ local function buildUI()
      if not pick then return end
      dismiss()
      pick(id)
-    end,nil,id==selected)
+    end,id==selected and "task" or "event",id==selected)
     rows=rows+1
     btn.LayoutOrder=rows
    end
@@ -772,14 +777,22 @@ if type(state)=="table" and type(state[1])=="number" and state[1]%1==0 and state
 else state=nil end
 local seen=hopHistory
 local latestRows={}
+local join
+local chosen,marked
+local enterSelected=control(list.Parent,"Vào máy chủ đã chọn",UDim2.new(0,10,1,-50),UDim2.new(1,-20,0,41),function()
+ if chosen then join(chosen) end
+end,"play",true)
+enterSelected.Visible=false
 local function clear()
+ chosen=nil marked=nil enterSelected.Visible=false
+ list.Size=UDim2.new(1,-20,1,-49)
+ list.CanvasPosition=Vector2.new(0,0)
  ui.empty.Visible=true ui.heading.Text="Máy chủ phù hợp"
  for _,v in ipairs(list:GetChildren()) do if v:IsA("TextButton") or v.Name=="ADZServerRow" then v:Destroy() end end
  list.CanvasPosition=Vector2.zero list.CanvasSize=px(0,0)
  latestRows={}
 end
 local running=false
-local join
 local function failed(row,reason)
  if pending~=row or not screen.Parent then return end
  pending=nil
@@ -1064,7 +1077,15 @@ local function refresh(trigger)
   local age=r.t and math.max(0,math.floor(os.time()-r.t)).."s" or "?"
   local kind=r.source=="RK" and "RealKid" or r.source=="Q" and "QuantumOnyx" or r.source=="Q+RK" and "Quantum + RealKid" or r.transport=="ServerBrowser" and "Teddy server browser" or "Roblox UUID"
   local meta=(r.count or "?").." người   ·   "..(r.ping and r.ping.."ms" or "ping ?").."   ·   "..age.."   ·   "..kind
-  local row=ui.serverRow(list,n,r.name or r.label,meta,function() join(r) end)
+  local row,button
+  row,button=ui.serverRow(list,n,r.name or r.label,meta,function()
+   if pending or busy or latestRows[n]~=r then return end
+   if marked then marked.Text="Chọn" end
+   chosen=r marked=button button.Text="Đã chọn" button.ADZControlLabel.TextSize=12
+   list.Size=U(1,-20,1,-96)
+   enterSelected.Text="Vào máy chủ  •  #"..n
+   enterSelected.Visible=true
+  end)
   row.LayoutOrder=n
  end
  if trigger=="random" or trigger=="least" or trigger=="target" then
@@ -1107,7 +1128,20 @@ local function label(p,s,y)
  return ui.title(p,s,px(3,y),U(1,-6,0,20),12,rgb(174,191,213))
 end
 local function field(p,s,y,fn,icon,accent)
- return control(p,s,px(0,y),U(1,0,0,43),fn,icon,accent)
+ local b=control(p,s,px(0,y),U(1,0,0,43),fn,icon,accent)
+ if s=="Auto Hop • Tắt" or s=="Tự tải lại script • Tắt" then
+  local pad=b:FindFirstChild("ADZControlLabel")
+  if pad then pad.Size=U(1,-108,1,0) pad.TextSize=12 end
+  local track=make("Frame",b,{Position=U(1,-48,.5,-10),Size=px(38,20),BorderSizePixel=0,BackgroundColor3=rgb(90,104,126)})
+  local dot=make("Frame",track,{Position=px(3,3),Size=px(14,14),BackgroundColor3=rgb(252,253,255),BorderSizePixel=0})
+  for _,v in ipairs({track,dot}) do make("UICorner",v,{CornerRadius=UDim.new(1,0)}) end
+  b:GetPropertyChangedSignal("Text"):Connect(function()
+   local on=b.Text=="Dừng Auto Hop" or b.Text:find("Bật",1,true)~=nil
+   track.BackgroundColor3=on and rgb(22,176,138) or rgb(90,104,126)
+   game:GetService("TweenService"):Create(dot,TweenInfo.new(.16),{Position=px(on and 21 or 3,3)}):Play()
+  end)
+ end
+ return b
 end
 local interval,nextPoll=30,0
 local function save()
@@ -1273,12 +1307,13 @@ end,"server")
 field(ui.shortcuts,"Chọn sự kiện",136,function() ui.showPage(2) end,"search")
 field(ui.shortcuts,"Chọn server từ kết quả",192,function()
  if #latestRows==0 then status.Text="Chưa có kết quả server để chọn" return end
+ local snapshot=latestRows
  local choices={}
  for _,row in ipairs(latestRows) do
   choices[#choices+1]=tostring(row.label or "Server").." • "..tostring(row.count or "?").." người • "..row.id:sub(1,8)
  end
  ui.choose("Kết quả server",choices,1,function(i)
-  local row=latestRows[i]
+  local row=latestRows==snapshot and snapshot[i]
   if not row then status.Text="Kết quả server đã thay đổi" return end
   reset() join(row)
  end)
@@ -1877,4 +1912,3 @@ while screen.Parent do
  if not auto or busy then nextPoll=os.clock()+interval
  elseif os.clock()>=nextPoll then refresh(true) nextPoll=os.clock()+interval end
 end
-
