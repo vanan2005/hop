@@ -22,6 +22,47 @@ local aliases={
  prehistoric={"Prehistoric Island","PrehistoricIsland"},factory={"Core","Factory Core"},
  fourhours={"Server 4 Hours"},pirate={"Pirate Raid"},legendarysword={"Shizu","Oroshi","Saishi"},fruit={"AllFruits"}
 }
+
+-- Provenance: values below are copied from this repository's main file and the supplied
+-- RealKid/Teddy references. They are kept here so a changed place or endpoint is visible.
+local GAME_CONFIG={
+ placeIds={
+  Sea2={4442272183,79091703265657},
+  Sea3={7449423635,100117331123089},
+ },
+ endpoints={
+  Quantum="https://api.quantumonyx.cc/api/logs/",
+  RealKid="https://realkidapi.online/api.php",
+  Roblox="https://games.roblox.com/v1/games/",
+ },
+ scriptUrl="https://raw.githubusercontent.com/vanan2005/hop/main/andepzai_hop.lua",
+ locations={
+  Arowe=Vector3.new(-1988.877,124.841,-70.867),
+  Alchemist=Vector3.new(-2774.856,71.664,-3568.65),
+ },
+}
+
+local function isPlaceIn(list,id)
+ for _,known in ipairs(list) do
+  if known==id then return true end
+ end
+ return false
+end
+
+local function currentSea()
+ local id=game.PlaceId
+ if isPlaceIn(GAME_CONFIG.placeIds.Sea2,id) then return "Sea2" end
+ if isPlaceIn(GAME_CONFIG.placeIds.Sea3,id) then return "Sea3" end
+ return "Unknown"
+end
+
+local function configuredScriptUrl()
+ local env=type(getgenv)=="function" and getgenv() or nil
+ if type(env)=="table" and type(env.ADZHopScriptUrl)=="string" and #env.ADZHopScriptUrl>0 then
+  return env.ADZHopScriptUrl
+ end
+ return GAME_CONFIG.scriptUrl
+end
 local function valid(id)
  return type(id)=="string" and #id==36 and id:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x+$")~=nil
 end
@@ -58,6 +99,23 @@ local tp=game:GetService("TeleportService")
 local gui=me:WaitForChild("PlayerGui")
 local old=gui:FindFirstChild("ADZEvents")
 if old then old:Destroy() end
+local hopHistory={}
+
+local function getCommF()
+ local replicated=game:GetService("ReplicatedStorage")
+ local remotes=replicated:FindFirstChild("Remotes")
+ local comm=remotes and remotes:FindFirstChild("CommF_")
+ if comm and comm:IsA("RemoteFunction") then return comm end
+end
+
+local function characterState()
+ local character=me.Character
+ local root=character and character:FindFirstChild("HumanoidRootPart")
+ local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+ if not root or not humanoid or humanoid.Health<=0 then return end
+ return character,root,humanoid
+end
+
 local function make(kind,parent,props)
  local o=Instance.new(kind)
  for k,v in pairs(props) do o[k]=v end
@@ -253,6 +311,16 @@ local function buildUI()
  end
  local section=title(panel,"",px(178,6),px(245,28),18)
  local sub=title(panel,"",px(178,33),px(396,17),12,muted)
+ local function chip(parent,text,pos,size,color)
+  local frame=round(box(parent,pos,size,color,.82),10)
+  make("UIStroke",frame,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=color,Transparency=.42,Thickness=1})
+  local label=title(frame,text,px(9,0),U(1,-18,1,0),10,color)
+  label.TextXAlignment=Enum.TextXAlignment.Center
+  return frame,label
+ end
+ local seaChip,seaLabel=chip(panel,"SEA "..currentSea(),px(178,56),px(92,22),gold)
+ local jobChip,jobLabel=chip(panel,"JOB "..game.JobId:sub(1,8),px(277,56),px(112,22),muted)
+ local liveChip,liveLabel=chip(panel,"● LIVE",px(396,56),px(74,22),rgb(91,220,133))
  local status=title(panel,"Chọn sự kiện để xem máy chủ",U(0,180,1,-46),U(1,-195,0,41),13,muted)
  status.TextWrapped=true
  local line=box(panel,U(0,178,1,-48),U(1,-196,0,1),muted,.78)
@@ -267,8 +335,10 @@ local function buildUI()
  bar.ZIndex=3
  local symbols={"server","search","swords","list","bell","settings"}
  local icons={}
+ local clearHistoryButton
  local function showPage(n)
   hints[last]=status.Text last=n status.Text=hints[n]
+  if clearHistoryButton then clearHistoryButton.Visible=n==5 end
   section.Text=names[n] sub.Text=subtitles[n]
   for i,b in ipairs(tabs) do
    pages[i].Visible=i==n
@@ -323,14 +393,33 @@ local function buildUI()
  empty.TextWrapped=true
  empty.TextYAlignment=Enum.TextYAlignment.Top
  local detail=round(box(quest,px(0,0),px(1,1),rgb(10,15,24),.16),14)
+ for _,card in ipairs({filters,results,info,network,jobBox,shortcuts,gear,battle,settings,appearance,detail}) do
+  make("UIStroke",card,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(113,132,163),Transparency=.72,Thickness=1})
+ end
  local function switchFarm(toItems)
   farmView(toItems)
   detail.Visible=toItems goals.Visible=toItems
  end
  switchFarm(false)
  local history=scroll(log)
+ history.Position=px(0,38)
+ history.Size=U(1,0,1,-38)
+ local historyTitle=title(log,"NHẬT KÝ PHIÊN",px(4,0),U(1,-120,0,28),12,gold)
  local records={}
+ local suppressHistory=false
+ local function clearVisibleHistory()
+  for i=#records,1,-1 do records[i]=nil end
+  for id in pairs(hopHistory) do hopHistory[id]=nil end
+  for _,row in ipairs(history:GetChildren()) do if row:IsA("TextLabel") then row:Destroy() end end
+  history.CanvasSize=px(0,0)
+  suppressHistory=true
+  status.Text="Đã xóa nhật ký hiển thị"
+  suppressHistory=false
+ end
+ clearHistoryButton=control(log,"Xóa lịch sử",U(1,-122,0,0),px(118,31),clearVisibleHistory,"refresh")
+ clearHistoryButton.Visible=false
  status:GetPropertyChangedSignal("Text"):Connect(function()
+  if suppressHistory then return end
   local msg=status.Text
   if msg=="" or msg:find("Đang tải ",1,true) or msg==records[1] then return end
   table.insert(records,1,msg)
@@ -423,6 +512,7 @@ local function buildUI()
   snap(phase=="open" or phase=="flying" or phase=="opening")
   rail.Size=wide and U(0,154,1,-16) or px(154,44)
   section.Visible=wide sub.Visible=wide
+  seaChip.Visible=wide jobChip.Visible=wide liveChip.Visible=wide
   lights.Position=wide and U(0,26,1,-39) or U(0,14,1,-33)
   line.Position=U(0,wide and 178 or 14,1,-48)
   line.Size=U(1,wide and -196 or -28,0,1)
@@ -450,6 +540,7 @@ local function buildUI()
    right.Position=wide and px(width+13,0) or px(0,259)
    right.Size=wide and U(1,-width-13,1,0) or U(1,0,1,-259)
   end
+  clearHistoryButton.Visible=last==5
   showPage(last)
  end
  screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
@@ -477,17 +568,20 @@ _G.ADZHopOnce=nil
 if type(state)=="table" and type(state[1])=="number" and state[1]%1==0 and state[1]>=0 and state[1]<=#EVENT_DEFS and modes[state[2]] then
  index,mode,low=state[1],state[2],state[3]==true
 else state=nil end
-local seen={}
+local seen=hopHistory
+local latestRows={}
 local function clear()
  ui.empty.Visible=true ui.heading.Text="Máy chủ phù hợp"
  for _,v in ipairs(list:GetChildren()) do if v:IsA("TextButton") then v:Destroy() end end
  list.CanvasPosition=Vector2.zero list.CanvasSize=px(0,0)
+ latestRows={}
 end
 local running=false
 local join
 local function failed(row,reason)
  if pending~=row or not screen.Parent then return end
  pending=nil
+ queued=false
  status.Text=reason
  local nextRow=row.nextRow
  local rev=row.rev
@@ -500,11 +594,13 @@ end
 join=function(row)
  if running then status.Text="Dừng nhiệm vụ trước" return end
  if pending or not screen.Parent then return end
+ if type(row)~="table" or not valid(row.id) then status.Text="Job ID không hợp lệ" return end
+ if row.id:lower()==game.JobId:lower() then status.Text="Bạn đang ở máy chủ này" return end
  if row.t and os.time()-row.t>600 then status.Text="Đã cũ. Nhấn Làm mới." return end
  if reload and not queued and type(queue)=="function" then
   local code=string.format([=[if not game:IsLoaded() then game.Loaded:Wait() end
 _G.ADZHopOnce={%d,%d,%s}
-loadstring(game:HttpGet("https://raw.githubusercontent.com/vanan2005/hop/main/andepzai_hop.lua"))()]=],index,mode,tostring(low))
+loadstring(game:HttpGet(%q))()]=],index,mode,tostring(low),configuredScriptUrl())
   local ok,res=pcall(queue,code)
   if not ok or res==false then reload=false status.Text="Không xếp được lệnh tải lại" return end
   queued=true
@@ -516,25 +612,58 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/vanan2005/hop/main/an
  local ok,err=pcall(function() tp:TeleportToPlaceInstance(game.PlaceId,row.id,me) end)
  if not ok then failed(row,tostring(err):sub(1,65)) end
 end
+local function rejoin()
+ if running or pending then status.Text="Đang có tác vụ khác" return end
+ local ok,err=pcall(function() tp:Teleport(game.PlaceId,me) end)
+ status.Text=ok and "Đang rejoin máy chủ hiện tại" or "Rejoin thất bại: "..tostring(err):sub(1,55)
+end
 local failure=tp.TeleportInitFailed:Connect(function(p,result)
  if p==me and pending then failed(pending,"Vào thất bại: "..result.Name) end
 end)
 screen.Destroying:Connect(function() revision=revision+1 auto=false failure:Disconnect() end)
-local function read(url,key)
+local function requestJson(url)
+ assert(type(url)=="string" and #url<2048,"URL không hợp lệ")
  local req=request or http_request or (syn and syn.request)
  local raw
- if req then
-  local r=req({Url=url,Method="GET",Timeout=10})
-  if not r or tonumber(r.StatusCode or 200)~=200 then error("HTTP") end
-  raw=r.Body
- else raw=game:HttpGet(url) end
- assert(type(raw)=="string" and #raw<4000000)
- local d=http:JSONDecode(raw)
- assert(type(d)=="table" and not d.error)
- d=d.data or d
- d=d[key] or d.servers or d
- assert(type(d)=="table" and (not next(d) or d[1]))
- return d
+ if type(req)=="function" then
+  local ok,response=pcall(req,{Url=url,Method="GET",Timeout=10})
+  assert(ok and type(response)=="table","HTTP request thất bại")
+  assert(tonumber(response.StatusCode or 200)==200,"HTTP "..tostring(response.StatusCode))
+  raw=response.Body
+ else
+  local ok,response=pcall(function() return game:HttpGet(url) end)
+  assert(ok,"HttpGet thất bại")
+  raw=response
+ end
+ assert(type(raw)=="string" and #raw<4000000,"Phản hồi quá lớn hoặc rỗng")
+ local ok,decoded=pcall(function() return http:JSONDecode(raw) end)
+ assert(ok and type(decoded)=="table" and not decoded.error,"JSON không hợp lệ")
+ return decoded
+end
+
+local function read(url,key)
+ local decoded=requestJson(url)
+ local data=decoded.data or decoded
+ if type(data)=="table" and key and data[key]~=nil then data=data[key] end
+ if type(data)=="table" and type(data.servers)=="table" then data=data.servers end
+ assert(type(data)=="table" and (not next(data) or data[1]),"Dữ liệu server không phải danh sách")
+ return data
+end
+
+local function readPublic(url)
+ local rows={}
+ local cursor=nil
+ for page=1,3 do
+  local pageUrl=url
+  if cursor and cursor~="" then pageUrl=pageUrl.."&cursor="..http:UrlEncode(cursor) end
+  local decoded=requestJson(pageUrl)
+  local data=decoded.data
+  if type(data)~="table" then data={} end
+  for i=1,math.min(#data,100) do rows[#rows+1]=data[i] end
+  cursor=decoded.nextPageCursor
+  if type(cursor)~="string" or cursor=="" then break end
+ end
+ return rows
 end
 local function collect(tasks,rev,report)
  local done,errors,closed,byId=0,0,false,{}
@@ -544,7 +673,10 @@ local function collect(tasks,rev,report)
   while not closed and revision==rev do
    local job=table.remove(pool)
    if not job then return end
-   local ok,data=pcall(read,job.url,job.key)
+   local ok,data=pcall(function()
+    if job.src=="Public" then return readPublic(job.url) end
+    return read(job.url,job.key)
+   end)
    if closed or revision~=rev then return end
    if ok then
     local now=os.time()
@@ -586,14 +718,14 @@ local function requests(index,mode)
   urls[#urls+1]={src=src,url=url,key=d.Key,label=d.Label}
  end
  if mode==4 then
-  add("Public","https://games.roblox.com/v1/games/"..game.PlaceId.."/servers/Public?sortOrder=Asc&limit=100",{Key="public",Label="Public"})
+  add("Public",GAME_CONFIG.endpoints.Roblox..game.PlaceId.."/servers/Public?sortOrder=Asc&limit=100",{Key="public",Label="Public"})
  else
   for i,d in ipairs(EVENT_DEFS) do
    if index==0 or index==i then
-    if mode<=2 then add("Q","https://api.quantumonyx.cc/api/logs/"..d.Key,d) end
+    if mode<=2 then add("Q",GAME_CONFIG.endpoints.Quantum..d.Key,d) end
     if mode==1 or mode==3 then
      for _,name in ipairs(aliases[d.Key]) do
-      add("RK","https://realkidapi.online/api.php?placeId="..game.PlaceId.."&target="..http:UrlEncode(name),d)
+      add("RK",GAME_CONFIG.endpoints.RealKid.."?placeId="..game.PlaceId.."&target="..http:UrlEncode(name),d)
      end
     end
    end
@@ -615,13 +747,14 @@ local function refresh(trigger)
    status.Text="Đang tải "..n.."/"..total.." • "..modes[mode]
   end)
  end)
- if revision~=rev then return end
+ if revision~=rev then busy=false return end
  busy=false
  if not ok then ui.empty.Text="Không tải được danh sách" status.Text="Lỗi tải: "..tostring(rows):sub(1,55) return end
  if low then table.sort(rows,function(a,b)
   if a.count~=b.count then return (a.count or math.huge)<(b.count or math.huge) end
   return first(a,b)
  end) end
+ latestRows=rows
  ui.heading.Text="Máy chủ phù hợp  /  "..#rows
  ui.empty.Visible=#rows==0
  ui.empty.Text=(errors+late>0 and "Một số nguồn chưa phản hồi. Thử đổi nguồn hoặc tải lại." or "Chưa tìm thấy máy chủ phù hợp. Hãy chọn sự kiện khác.")
@@ -636,6 +769,26 @@ local function refresh(trigger)
   make("UIPadding",b,{PaddingRight=UDim.new(0,12)})
   ui.title(b,r.label,px(12,6),U(1,-75,0,21),14)
   ui.title(b,(r.count or "?").." người   ·   "..age.."   ·   "..r.id:sub(1,8),px(12,29),U(1,-72,0,20),12,rgb(183,198,219))
+ end
+ if trigger=="random" or trigger=="least" or trigger=="target" then
+  local candidates={}
+  for _,r in ipairs(rows) do
+   if not seen[r.id] then candidates[#candidates+1]=r end
+  end
+  if trigger=="least" then
+   table.sort(candidates,function(a,b)
+    if a.count~=b.count then return (a.count or math.huge)<(b.count or math.huge) end
+    return first(a,b)
+   end)
+  elseif trigger=="random" then
+   for i=#candidates,2,-1 do
+    local j=math.random(i)
+    candidates[i],candidates[j]=candidates[j],candidates[i]
+   end
+  end
+  if candidates[1] then join(candidates[1]) return end
+  status.Text="Không có server mới cho mục tiêu đã chọn"
+  return
  end
  if trigger and auto then
   local chain,last,count=nil,nil,0
@@ -677,14 +830,15 @@ if preferences.saved and (preferences.saved.interval==60 or preferences.saved.in
 local event,source,toggle
 local function reset()
  revision=revision+1 busy=false auto=false toggle.Text="Auto Hop • Tắt" clear()
+ queued=false
  status.Text="Chọn Tải lại để cập nhật"
  ui.empty.Text="Chọn sự kiện hoặc tải lại danh sách."
 end
 local labels={"Tất cả 13 sự kiện"}
 for i,d in ipairs(EVENT_DEFS) do labels[i+1]=d.Label end
 local function draw()
- event.Text=mode==4 and "Máy chủ công khai" or labels[index+1]
- source.Text=providers[mode]
+ event.Text=mode==4 and "Mục tiêu: máy chủ công khai" or "Mục tiêu: "..labels[index+1]
+ source.Text="Nguồn: "..providers[mode]
 end
 local quick=make("Frame",ui.empty,{Size=U(1,0,0,130),Position=px(0,55),BackgroundTransparency=1})
 for i,id in ipairs({3,5,6}) do
@@ -694,7 +848,7 @@ for i,id in ipairs({3,5,6}) do
   reset() index=key mode=1 draw() save() refresh(false)
  end,"event")
 end
-label(ui.filters,"SỰ KIỆN CẦN TÌM",0)
+label(ui.filters,"MỤC TIÊU HOP / BOSS",0)
 event=field(ui.filters,"",23,function()
  if running then status.Text="Dừng nhiệm vụ trước" return end
  ui.choose("Chọn sự kiện",labels,index+1,function(i)
@@ -770,6 +924,10 @@ local function note(p,text,y,h)
 end
 note(ui.network,"Chọn một hoặc cả hai nguồn sự kiện. Server công khai sử dụng danh sách của Roblox.",73,74)
 field(ui.network,"Mở Auto Hop",156,function() ui.showPage(2) end,"search",true)
+field(ui.network,"Hop mục tiêu ngay",203,function()
+ if running or pending then status.Text="Đang có tác vụ khác" return end
+ reset() refresh("target")
+end,"hop",true)
 label(ui.shortcuts,"TRUY CẬP NHANH",0)
 field(ui.shortcuts,"Sao chép Job ID",24,function()
  local ok=pcall(function() setclipboard(game.JobId) end)
@@ -780,6 +938,18 @@ field(ui.shortcuts,"Server ít người",80,function()
  reset() mode=4 low=true sortButton.Text=sorts[2] draw() save() ui.showPage(2) refresh(false)
 end,"server")
 field(ui.shortcuts,"Chọn sự kiện",136,function() ui.showPage(2) end,"search")
+field(ui.shortcuts,"Chọn server từ kết quả",192,function()
+ if #latestRows==0 then status.Text="Chưa có kết quả server để chọn" return end
+ local choices={}
+ for _,row in ipairs(latestRows) do
+  choices[#choices+1]=tostring(row.label or "Server").." • "..tostring(row.count or "?").." người • "..row.id:sub(1,8)
+ end
+ ui.choose("Kết quả server",choices,1,function(i)
+  local row=latestRows[i]
+  if not row then status.Text="Kết quả server đã thay đổi" return end
+  reset() join(row)
+ end)
+end,"list")
 label(ui.info,"MÁY CHỦ HIỆN TẠI",0)
 note(ui.info,"Place ID   "..tostring(game.PlaceId).."\n"..tostring(game.JobId),22,64)
 field(ui.info,"Sao chép Job ID",94,function()
@@ -790,7 +960,7 @@ field(ui.info,"Tìm server ít người",149,function()
  if running or pending then status.Text="Đang có tác vụ khác" return end
  reset() mode=4 low=true sortButton.Text=sorts[2] draw() save() ui.showPage(2) refresh(false)
 end,"hop")
-note(ui.info,"Mở danh sách công khai để chọn máy chủ.",199,44)
+field(ui.info,"Rejoin server",204,rejoin,"refresh")
 label(ui.jobBox,"HOP THỦ CÔNG",0)
 local entry=make("TextBox",ui.jobBox,{Position=px(0,24),Size=U(1,0,0,69),PlaceholderText="Dán Job ID vào đây",ClearTextOnFocus=false,Text="",TextWrapped=true,TextSize=14,Font=Enum.Font.GothamMedium,BackgroundColor3=rgb(13,19,31),TextColor3=rgb(239,243,252),BorderSizePixel=0})
 make("UICorner",entry,{CornerRadius=UDim.new(0,12)})
@@ -801,14 +971,30 @@ field(ui.jobBox,"Vào máy chủ",105,function()
  if running or pending then status.Text="Đang có tác vụ khác" return end
  reset() join({id=id})
 end,"play",true)
-note(ui.jobBox,"Dùng Job ID của server cùng Sea. Auto Hop sẽ dừng khi bạn vào thủ công.",156,73)
+field(ui.jobBox,"Hop ngẫu nhiên",153,function()
+ if running or pending then status.Text="Đang có tác vụ khác" return end
+ reset() mode=4 low=false draw() save() refresh("random")
+end,"hop",true)
+note(ui.jobBox,"Dùng Job ID của server cùng Sea. Auto Hop sẽ dừng khi bạn vào thủ công.",204,44)
 label(ui.battle,"BOSS GẦN NHÂN VẬT",0)
 note(ui.battle,"Dùng vũ khí đã chọn trong phạm vi 12 stud. Chế độ này dừng khi bạn bắt đầu nhiệm vụ.",24,72)
-field(ui.battle,"Tìm Rip Indra",108,function()
- if not running and not pending then reset() mode=1 index=1 draw() save() ui.showPage(2) refresh(false) end
-end,"event")
-field(ui.battle,"Tìm Dough King",162,function()
- if not running and not pending then reset() mode=1 index=2 draw() save() ui.showPage(2) refresh(false) end
+local selectedBoss="Tất cả"
+local bossNames={"Tất cả","Rip Indra","Dough King","Longma","Urban","Deandre","Diablo","Factory Core","Core"}
+local bossButton
+bossButton=field(ui.battle,"Chọn boss: Tất cả",108,function()
+ if running then status.Text="Dừng nhiệm vụ trước" return end
+ ui.choose("Chọn boss",bossNames,table.find(bossNames,selectedBoss),function(i)
+  selectedBoss=bossNames[i]
+  bossButton.Text="Chọn boss: "..selectedBoss
+  status.Text="Đã chọn "..selectedBoss
+ end)
+end,"boss")
+field(ui.battle,"Tìm boss đã chọn",162,function()
+ if not running and not pending then
+  reset() mode=1
+  index=(selectedBoss=="Rip Indra" and 1) or (selectedBoss=="Dough King" and 2) or 0
+  draw() save() ui.showPage(2) refresh(false)
+ end
 end,"event")
 local selected,weaponButton,combatButton
 local enabled=false
@@ -817,10 +1003,12 @@ local function tools()
  local names={}
  local found={}
  for _,folder in pairs({me.Character,me:FindFirstChildOfClass("Backpack")}) do
-  for _,item in ipairs(folder:GetChildren()) do
-   if item:IsA("Tool") and not found[item.Name] then
-    found[item.Name]=item
-    names[#names+1]=item.Name
+  if folder then
+   for _,item in ipairs(folder:GetChildren()) do
+    if item:IsA("Tool") and not found[item.Name] then
+     found[item.Name]=item
+     names[#names+1]=item.Name
+    end
    end
   end
  end
@@ -851,21 +1039,35 @@ local function tickBoss()
  local root=char and char:FindFirstChild("HumanoidRootPart")
  local h=char and char:FindFirstChildOfClass("Humanoid")
  local enemies=workspace:FindFirstChild("Enemies")
- local tool=char and char:FindFirstChild(selected)
  if not root or not h or h.Health<=0 or not enemies or pending then combatButton.Text="Đợi boss" return end
- if not tool or not tool:IsA("Tool") then combatButton.Text="Trang bị "..selected return end
+ if not selected or selected=="" then combatButton.Text="Chọn vũ khí trước" return end
+ local tool=char:FindFirstChild(selected)
+ if not tool then
+  local bag=me:FindFirstChildOfClass("Backpack")
+  local stored=bag and bag:FindFirstChild(selected)
+  if stored and stored:IsA("Tool") then h:EquipTool(stored) tool=stored end
+ end
+ if not tool or not tool:IsA("Tool") then combatButton.Text="Trang bị "..tostring(selected) return end
+ local target,targetDistance=nil,math.huge
  for _,mob in ipairs(enemies:GetChildren()) do
-  if bosses[mob.Name] then
+  if bosses[mob.Name] and (selectedBoss=="Tất cả" or selectedBoss==mob.Name or (selectedBoss=="Rip Indra" and (mob.Name=="rip_indra" or mob.Name=="rip_indra True Form"))) then
    local part=mob:FindFirstChild("HumanoidRootPart")
    local life=mob:FindFirstChildOfClass("Humanoid")
-   if part and life and life.Health>0 and (root.Position-part.Position).Magnitude<=12 then
-    combatButton.Text=mob.Name
-    if tool.Enabled then tool:Activate() end
-    return
+   if part and life and life.Health>0 then
+    local distance=(root.Position-part.Position).Magnitude
+    if distance<targetDistance then target,targetDistance=mob,distance end
    end
   end
  end
- combatButton.Text="Đợi boss"
+ if not target then combatButton.Text="Đợi "..selectedBoss return end
+ local part=target:FindFirstChild("HumanoidRootPart")
+ if targetDistance>12 then
+  h:MoveTo(part.Position+Vector3.new(0,8,0))
+  combatButton.Text="Tới "..target.Name
+  return
+ end
+ combatButton.Text=target.Name
+ if tool.Enabled then tool:Activate() end
 end
 task.spawn(function()
  while screen.Parent do
@@ -875,12 +1077,11 @@ task.spawn(function()
 end)
 
 -- Quest names and checks: andepzai_hop.lua, 01_RealKidHub, 09_RealKidHop,
--- Banana hub and the 650739-byte Lua in the supplied archive. Build unknown.
+-- Banana hub and the 650739-byte Lua in the supplied archive. Remote behavior
+-- remains runtime-checked because the supplied references target changing game data.
 local jobs={"V2 → V3","Gạt cần","Yama","Tushita","CDK","Soul Guitar"}
 local choice,epoch=1,0
 local start
-local sea2=game.PlaceId==4442272183 or game.PlaceId==79091703265657
-local sea3=game.PlaceId==7449423635 or game.PlaceId==100117331123089
 local function stopJob(msg)
  epoch=epoch+1
  running=false
@@ -904,45 +1105,73 @@ local function worker(token,job)
  end
  local function call(...)
   check()
-  local result=game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer(...)
+  local comm=getCommF()
+  if not comm then error("Thiếu ReplicatedStorage.Remotes.CommF_",0) end
+  local args={...}
+  local ok,result=pcall(function() return comm:InvokeServer(table.unpack(args)) end)
+  if not ok then error("CommF_ thất bại: "..tostring(result),0) end
   check()
   return result
  end
  local function once(key,delay,...)
   if due(key,delay) then call(...) end
  end
+ local function ensureSea(target)
+  local sea=currentSea()
+  if sea==target then return true end
+  if target=="Sea2" then
+   if due("travel-sea2",25) then call("TravelDressrosa") end
+   return false,"Đang chuyển tới Sea 2"
+  end
+  if target=="Sea3" then
+   if sea=="Sea2" then
+    if due("travel-sea3",25) then call("TravelZou") end
+    return false,"Đang chuyển tới Sea 3"
+   end
+   if sea=="Unknown" then
+    if due("travel-sea2-first",25) then call("TravelDressrosa") end
+    return false,"Đang qua Sea 2 trước khi tới Sea 3"
+   end
+  end
+  return false,"Không xác định được Sea hiện tại"
+ end
  local function held(name)
   local bag=me:FindFirstChildOfClass("Backpack")
-  return me.Character:FindFirstChild(name) or (bag and bag:FindFirstChild(name))
+  local character=me.Character
+  return (character and character:FindFirstChild(name)) or (bag and bag:FindFirstChild(name))
  end
  local function has(name) return inventory[name] or held(name) end
  local function equip(name)
   local item=name and held(name)
-  if not item or not item:IsA("Tool") then return end
-  if item.Parent~=me.Character then me.Character.Humanoid:EquipTool(item) end
+  local character,root,humanoid=characterState()
+  if not item or not item:IsA("Tool") or not humanoid then return end
+  if item.Parent~=character then humanoid:EquipTool(item) end
   return item
  end
  local function near(pos,range)
-  local c=me.Character
-  if (c.HumanoidRootPart.Position-pos).Magnitude<=range then return true end
-  c.Humanoid:MoveTo(pos)
+  if typeof(pos)~="Vector3" then return false end
+  local character,root,humanoid=characterState()
+  if not character then return false end
+  if (root.Position-pos).Magnitude<=range then return true end
+  humanoid:MoveTo(pos)
   return false
  end
  local function fight(names,avoid)
   local enemies=workspace:FindFirstChild("Enemies")
-  if not enemies then return "Đợi tải quái" end
+  local character,root,humanoid=characterState()
+  if not enemies or not character then return "Đợi nhân vật và quái tải xong" end
   local best,dist=nil,math.huge
   for _,m in ipairs(enemies:GetChildren()) do
    local h=m:FindFirstChildOfClass("Humanoid")
    local p=m:FindFirstChild("HumanoidRootPart")
    if p and h and h.Health>0 and (type(names)=="function" and names(m) or type(names)=="table" and names[m.Name]) then
-    local d=(p.Position-me.Character.HumanoidRootPart.Position).Magnitude
+    local d=(p.Position-root.Position).Magnitude
     if d<dist then best,dist=m,d end
    end
   end
   if not best then return nil end
-  if not near(best.HumanoidRootPart.Position,avoid and 3 or 8) then return "Đang tới "..best.Name end
-  if avoid then return "Đang nhận sát thương từ "..best.Name end
+  local approach=avoid and Vector3.new(0,18,0) or Vector3.new(0,8,0)
+  if not near(best.HumanoidRootPart.Position+approach,avoid and 6 or 5) then return "Đang tới "..best.Name end
   local weapon=equip(selected)
   if not weapon then return "Chọn vũ khí đang có trong túi" end
   if weapon.Enabled then weapon:Activate() end
@@ -956,27 +1185,30 @@ local function worker(token,job)
   if not part then return "Thiếu vị trí "..label end
   if not near(part.Position,math.min(5,p and p.MaxActivationDistance or 5)) then return "Tới "..label end
   if p and p.Enabled then
-   p:InputHoldBegin()
-   task.wait(p.HoldDuration+.1)
-   p:InputHoldEnd()
+   if type(fireproximityprompt)=="function" then
+    local ok=pcall(fireproximityprompt,p)
+    if not ok then return "Không kích hoạt được "..label end
+   else
+    p:InputHoldBegin()
+    task.wait(p.HoldDuration+.1)
+    p:InputHoldEnd()
+   end
    check()
   elseif click and type(fireclickdetector)=="function" then fireclickdetector(click)
   else return "Cần tương tác tay: "..label end
   return "Đã tương tác "..label,true
  end
- local function travel(key)
-  once(key,25,key)
-  return "Đợi chuyển Sea • mở lại script khi tới"
- end
  local function race()
+  local inSea2,seaMessage=ensureSea("Sea2")
+  if not inSea2 then return false,seaMessage end
   local v3=tonumber(call("Wenlocktoad","1"))
   if v3==-2 then return true end
-  if not sea2 then
-   if sea3 and (v3==0 or v3==1 or v3==2 or v3==-1) then return false,travel("TravelDressrosa") end
-   return false,"Chưa xác nhận V3 • cần kiểm tra tại Sea 2"
-  end
   local v2=tonumber(call("Alchemist","1"))
-  if v2==0 then once("v2",8,"Alchemist","2") return false,"Nhận nhiệm vụ V2" end
+  if v2==0 then
+   if not near(GAME_CONFIG.locations.Alchemist,8) then return false,"Đang tới Alchemist" end
+   once("v2",8,"Alchemist","2")
+   return false,"Nhận nhiệm vụ V2"
+  end
   if v2==1 then
    for i=1,2 do
     local f=workspace:FindFirstChild("Flower"..i)
@@ -989,7 +1221,11 @@ local function worker(token,job)
   end
   if v2==2 then once("submit2",12,"Alchemist","3") return false,"Đang nộp hoa V2" end
   if v2~=-2 then return false,"Chưa đủ điều kiện V2 • "..tostring(v2) end
-  if v3==0 then once("v3",8,"Wenlocktoad","2") return false,"Nhận nhiệm vụ V3" end
+  if v3==0 then
+   if not near(GAME_CONFIG.locations.Arowe,8) then return false,"Đang tới Arowe" end
+   once("v3",8,"Wenlocktoad","2")
+   return false,"Nhận nhiệm vụ V3"
+  end
   if v3==1 or v3==2 then
    if v3==2 then once("submit3",12,"Wenlocktoad","3") return false,"Đang nộp nhiệm vụ V3" end
    local raceName=me.Data.Race.Value
@@ -998,6 +1234,9 @@ local function worker(token,job)
     local chest=workspace:FindFirstChild("Chest1") or workspace:FindFirstChild("Chest2") or workspace:FindFirstChild("Chest3")
     if chest and chest:IsA("BasePart") then near(chest.Position,1) return false,"Đang tới rương" end
    end
+   if raceName=="Fishman" then return false,fight({["Fishman Raider"]=true,["Fishman Captain"]=true}) or "Tìm Fishman Raider hoặc Fishman Captain" end
+   if raceName=="Cyborg" then return false,"Cyborg V3 cần trái vật lý • chọn trái trong túi rồi xác nhận lại" end
+   if raceName=="Skypiea" or raceName=="Ghoul" then return false,"Tộc "..raceName.." cần bước tương tác người chơi • chưa có dữ liệu an toàn để tự động hóa" end
    return false,"Cần hoàn thành thử thách V3: "..raceName
   end
   return false,"Chưa nhận được nhiệm vụ V3 • "..tostring(v3)
@@ -1006,7 +1245,8 @@ local function worker(token,job)
   local stage=tonumber(call("RaceV4Progress","Check"))
   local action=({[1]="Begin",[2]="Teleport",[3]="Continue"})[stage]
   if action then once(action,8,"RaceV4Progress",action) return "Temple • "..action end
-  local map=workspace.Map
+  local map=workspace:FindFirstChild("Map")
+  if not map then return "Đang chờ Map tải xong" end
   local temple=map:FindFirstChild("Temple of Time") or map:FindFirstChild("TempleOfTime")
   if not temple then return "Chưa tải Temple of Time • kiểm tra Blue Gear" end
   local msg,hit=interact(temple:FindFirstChild("LeverPrompt",true) or temple:FindFirstChild("Lever",true),"cần gạt")
@@ -1035,9 +1275,12 @@ local function worker(token,job)
    end
    return "Đợi cửa Longma mở"
   end
-  local enemies=workspace.Enemies
+  local enemies=workspace:FindFirstChild("Enemies")
+  if not enemies then return "Đang chờ Enemies tải xong" end
   if not (enemies:FindFirstChild("rip_indra") or enemies:FindFirstChild("rip_indra True Form")) then return "Đợi Rip Indra" end
-  local w=workspace.Map:FindFirstChild("Waterfall",true)
+  local map=workspace:FindFirstChild("Map")
+  if not map then return "Đang chờ Map tải xong" end
+  local w=map:FindFirstChild("Waterfall",true)
   local box=w and w:FindFirstChild("Hitbox",true)
   near(box and box.Position or Vector3.new(5713.5,38.4,255.2),1)
   return "Đến thác lấy Holy Torch"
@@ -1047,7 +1290,8 @@ local function worker(token,job)
   if not has("Tushita") then return tushita() end
   for _,name in ipairs({"Yama","Tushita"}) do
    local item=inventory[name]
-   if item and tonumber(item.Mastery) and tonumber(item.Mastery)<350 then return name.." • cần luyện đủ 350 mastery" end
+   local mastery=item and tonumber(item.Mastery or item.MasteryLevel)
+   if mastery and mastery<350 then return name.." • cần luyện đủ 350 mastery" end
   end
   local p=call("CDKQuest","Progress")
   if type(p)~="table" then return "Không đọc được CDKQuest" end
@@ -1064,14 +1308,17 @@ local function worker(token,job)
    if stage==-3 then return fight({["Forest Pirate"]=true},true) or "Tìm Forest Pirate" end
    if stage==-4 then return fight(function(m) return m:FindFirstChild("HazeESP") end) or "Tìm quái có HazeESP" end
    if stage==-5 then
-    if workspace.Map:FindFirstChild("HellDimension") then return fight({["Reborn Skeleton"]=true,["Living Zombie"]=true,["Demonic Soul"]=true,["Posessed Mummy"]=true}) or "Thắp đuốc Hell Dimension" end
+   local map=workspace:FindFirstChild("Map")
+   if map and map:FindFirstChild("HellDimension") then return fight({["Reborn Skeleton"]=true,["Living Zombie"]=true,["Demonic Soul"]=true,["Posessed Mummy"]=true}) or "Thắp đuốc Hell Dimension" end
     return fight({["Soul Reaper"]=true},true) or "Cần triệu hồi Soul Reaper"
    end
   elseif stage==-3 then
    local ports={Vector3.new(-4602.51,16.45,-2881),Vector3.new(-9530.76,7.25,-8375.51),Vector3.new(4001.19,10.09,-2654.86)}
    local k=steps.port or 1
    if near(ports[k],5) then
-    for _,npc in ipairs(workspace.NPCs:GetChildren()) do
+    local npcs=workspace:FindFirstChild("NPCs")
+    if not npcs then return "Đang chờ NPCs tải xong" end
+    for _,npc in ipairs(npcs:GetChildren()) do
      if npc.Name=="Luxury Boat Dealer" and (npc:GetPivot().Position-ports[k]).Magnitude<35 then
       call("CDKQuest","BoatQuest",npc,"Check") call("CDKQuest","BoatQuest",npc)
       steps.port=k%3+1 break
@@ -1092,14 +1339,18 @@ local function worker(token,job)
    return "Đến bia mộ • cần Full Moon"
   end
   if type(p)~="table" then return "Không đọc được GuitarPuzzleProgress" end
-  local castle=workspace.Map:FindFirstChild("Haunted Castle")
+  local map=workspace:FindFirstChild("Map")
+  local castle=map and map:FindFirstChild("Haunted Castle")
   if not castle then return "Cần tới Haunted Castle" end
   if p.Swamp==false then return fight({["Living Zombie"]=true}) or "Đầm lầy • cần hạ đồng thời sáu zombie" end
   if p.Gravestones==false then
    for i=7,1,-1 do
     local side=(i==1 or i==2 or i==4) and "Right" or "Left"
-    local part=castle["Placard"..i][side]
-    if tostring(part.Indicator.BrickColor)~="Pearl" then return interact(part,"Bia "..i.." "..side) end
+    local placard=castle:FindFirstChild("Placard"..i)
+    local part=placard and placard:FindFirstChild(side)
+    local indicator=part and part:FindFirstChild("Indicator")
+    if not part or not indicator then return "Thiếu dữ liệu bia mộ "..i end
+    if tostring(indicator.BrickColor)~="Pearl" then return interact(part,"Bia "..i.." "..side) end
    end
    return "Đợi xác nhận bia mộ"
   end
@@ -1110,10 +1361,18 @@ local function worker(token,job)
   end
   if p.Trophies==false then
    local mapping={[1]=1,[3]=2,[4]=3,[7]=4,[10]=5}
+   local tablet=castle:FindFirstChild("Tablet")
+   local trophyRoot=castle:FindFirstChild("Trophies")
+   local quest=trophyRoot and trophyRoot:FindFirstChild("Quest")
+   if not tablet or not quest then return "Thiếu dữ liệu bảng hoặc trophy" end
    for i=1,10 do
-    local segment=castle.Tablet["Segment"..i]
-    local angle=mapping[i] and castle.Trophies.Quest["Trophy"..mapping[i]].Handle.Rotation.Z or 0
-    if math.abs((segment.Line.Rotation.Z-angle+180)%360-180)>1 then return interact(segment,"Bảng "..i) end
+    local segment=tablet:FindFirstChild("Segment"..i)
+    local trophy=mapping[i] and quest:FindFirstChild("Trophy"..mapping[i])
+    local handle=trophy and trophy:FindFirstChild("Handle")
+    local line=segment and segment:FindFirstChild("Line")
+    if not segment or not line then return "Thiếu dữ liệu bảng "..i end
+    local angle=handle and handle.Rotation.Z or 0
+    if math.abs((line.Rotation.Z-angle+180)%360-180)>1 then return interact(segment,"Bảng "..i) end
    end
    return "Đợi xác nhận bảng"
   end
@@ -1121,7 +1380,12 @@ local function worker(token,job)
    local order={3,4,4,4,6,6,6,8,10,10,10}
    local k=steps.pipe or 1
    if not order[k] then return "Kiểm tra màu sàn • mẫu ban đầu có thể khác" end
-   local msg,hit=interact(castle["Lab Puzzle"].ColorFloor.Model["Part"..order[k]],"Sàn "..k.."/11")
+   local lab=castle:FindFirstChild("Lab Puzzle")
+   local colorFloor=lab and lab:FindFirstChild("ColorFloor")
+   local model=colorFloor and colorFloor:FindFirstChild("Model")
+   local part=model and model:FindFirstChild("Part"..order[k])
+   if not part then return "Thiếu dữ liệu sàn "..k.."/11" end
+   local msg,hit=interact(part,"Sàn "..k.."/11")
    if hit then steps.pipe=k+1 end
    return msg
   end
@@ -1139,11 +1403,13 @@ local function worker(token,job)
    if not ready then return msg end
    if job==1 then stopJob("Đã xác nhận V3") return end
   end
-  if not sea3 then
-   if sea2 then return travel("TravelZou") end
-   return "Cần Sea 2 hoặc Sea 3"
+  if job==2 then
+   local inSea3,seaMessage=ensureSea("Sea3")
+   if not inSea3 then return seaMessage end
+   return lever()
   end
-  if job==2 then return lever() end
+  local inSea3,seaMessage=ensureSea("Sea3")
+  if not inSea3 then return seaMessage end
   if due("inventory",6) then
    local items=call("getInventory")
    if type(items)~="table" then timers.inventory=nil return "Chưa đọc được kho đồ" end
@@ -1192,9 +1458,25 @@ related=field(ui.goals,"",178,function()
  reset() index=hints[choice] mode=1 draw() save() ui.showPage(2) refresh(false)
 end,"hop")
 paint()
+local function preflight()
+ if not getCommF() then
+  status.Text="Thiếu ReplicatedStorage.Remotes.CommF_"
+  return false
+ end
+ if not characterState() then
+  status.Text="Đợi nhân vật hồi sinh rồi thử lại"
+  return false
+ end
+ if choice~=2 and not selected then
+  status.Text="Chọn vũ khí trước khi bắt đầu nhiệm vụ"
+  return false
+ end
+ return true
+end
 start=control(ui.detail,"Bắt đầu nhiệm vụ",U(0,12,1,-52),U(1,-24,0,42),function()
  if running then stopJob("Đã dừng") return end
  if pending then return end
+ if not preflight() then return end
  reset()
  enabled=false combatButton.Text="Boss gần: tắt"
  running=true epoch=epoch+1 start.Text="Dừng"
