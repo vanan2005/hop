@@ -146,65 +146,86 @@ local function buildUI()
   ease(panel,.32,{Position=U(.5,0,.5,0)})
  end
  badge=control(screen,"ADZ",px(9,9),px(46,46),open)
- local mark=title(panel,"ADZ",px(17,6),px(54,38),21,gold)
- title(panel,"ANDEPZAI",px(73,7),px(140,36),15)
- control(panel,"",U(1,-94,0,7),px(38,36),function() panel.Visible=false badge.Visible=true end,"hide")
- control(panel,"",U(1,-49,0,7),px(38,36),function() screen:Destroy() end,"close")
- local status=title(panel,"Chọn sự kiện rồi nhấn Làm mới",U(0,18,1,-47),U(1,-36,0,43),13,muted)
+ local mark=title(panel,"ADZ",px(16,7),px(36,36),15,gold)
+ title(panel,"ANDEPZAI",px(62,5),px(146,23),16)
+ title(panel,"SERVER HOP",px(62,26),px(145,16),11,muted)
+ control(panel,"",U(1,-96,0,6),px(38,38),function() panel.Visible=false badge.Visible=true end,"hide")
+ control(panel,"",U(1,-50,0,6),px(38,38),function() screen:Destroy() end,"close")
+ local status=title(panel,"Chọn một sự kiện để xem máy chủ",U(0,18,1,-41),U(1,-36,0,38),13,muted)
  status.TextWrapped=true
- round(box(panel,U(0,16,1,-49),U(1,-32,0,1),muted,.73),1)
- local hop,quest
- local tabs={}
- local bar=round(box(panel,px(14,93),U(.5,-18,0,3),gold),3)
- local function page(n)
-  local obj=box(panel,px(14,106),U(1,-28,1,-164),ink,1)
-  tabs[n]=control(panel,"",U((n-1)*.5,n==1 and 14 or 4,0,51),U(.5,-18,0,38),function()
-   hop.Visible=n==1 quest.Visible=n==2
-   obj.Position=px(14+(n==1 and -9 or 9),106)
-   ease(obj,.22,{Position=px(14,106)})
-   ease(bar,.23,{Position=U((n-1)*.5,n==1 and 14 or 4,0,93)})
-   for i,b in ipairs(tabs) do ease(b,.18,{TextColor3=i==n and gold or muted}) end
-  end)
-  obj.Visible=n==1
-  return obj
+ round(box(panel,U(0,16,1,-43),U(1,-32,0,1),muted,.8),1)
+ local function pane(p) return box(p,px(0,0),U(1,0,1,0),ink,1) end
+ local tabs,pages={},{}
+ local bar=round(box(panel,px(14,92),U(1/3,-16,0,3),gold),3)
+ local function showPage(n)
+  for i,b in ipairs(tabs) do
+   pages[i].Visible=n==i
+   b.TextColor3=n==i and gold or muted
+   b.BackgroundTransparency=n==i and .32 or 1
+  end
+  local p=pages[n]
+  p.Position=px(14,114)
+  ease(p,.24,{Position=px(14,104)})
+  ease(bar,.2,{Position=U((n-1)/3,14-(n-1)*8,0,92)})
  end
- hop=page(1) quest=page(2)
- for n,b in ipairs(tabs) do
-  b.Text=n==1 and "Máy chủ" or "Nhiệm vụ"
-  b.TextColor3=n==1 and gold or muted
-  glyph(b,n==1 and "hop" or "task",gold)
+ for i,s in ipairs({"Hop server","Lấy vật phẩm","Cài đặt"}) do
+  local n=i
+  tabs[i]=control(panel,s,U((i-1)/3,14-(i-1)*8,0,51),U(1/3,-16,0,39),function() showPage(n) end)
+  pages[i]=pane(panel)
+  pages[i].Size=U(1,-28,1,-154)
  end
- local filters=box(hop,px(0,0),U(1,0,0,96),ink,1)
- local list=make("ScrollingFrame",hop,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=gold,AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=px(0,0)})
- make("UIListLayout",list,{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
- local empty=title(hop,"Chưa có máy chủ",px(0,0),U(1,0,0,36),14,muted)
- empty.TextXAlignment=Enum.TextXAlignment.Center
- local function update() empty.Visible=not list:FindFirstChildWhichIsA("TextButton") end
- list.ChildAdded:Connect(update) list.ChildRemoved:Connect(update)
- local gear=box(quest,px(0,0),U(1,0,0,44),ink,1)
- local grid=box(quest,px(0,52),U(1,0,1,-104),ink,1)
- local layout=make("UIGridLayout",grid,{CellPadding=px(8,8),SortOrder=Enum.SortOrder.LayoutOrder})
+ local hop,quest,settings=table.unpack(pages)
+ local function scroll(parent)
+  local o=make("ScrollingFrame",parent,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=gold,AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=px(0,0),Size=U(1,0,1,0),ScrollingDirection=Enum.ScrollingDirection.Y})
+  make("UIListLayout",o,{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
+  return o
+ end
+ local filters,results=pane(hop),round(box(hop,px(0,0),px(1,1),rgb(10,15,24),.18),14)
+ local heading=title(results,"Máy chủ phù hợp",px(14,5),U(1,-28,0,28),15)
+ local list=scroll(results)
+ list.Position=px(10,39) list.Size=U(1,-20,1,-49)
+ local empty=title(results,"Chưa tải danh sách",px(16,44),U(1,-32,1,-55),14,muted)
+ empty.TextWrapped=true
+ empty.TextYAlignment=Enum.TextYAlignment.Top
+ local gear,detail=pane(quest),round(box(quest,px(0,0),px(1,1),rgb(10,15,24),.16),14)
+ local itemTitle=title(detail,"",px(14,7),U(1,-28,0,26),17,gold)
+ local steps=title(detail,"",px(14,36),U(1,-28,1,-94),14,pale)
+ steps.TextWrapped=true steps.TextYAlignment=Enum.TextYAlignment.Top steps.Font=Enum.Font.GothamMedium
+ local overlay=round(box(panel,px(7,6),U(1,-14,1,-12),rgb(17,23,35),0),16)
+ overlay.ZIndex=8 overlay.Active=true overlay.Visible=false
+ local caption=title(overlay,"",px(16,7),U(1,-75,0,36),17)
+ control(overlay,"",U(1,-50,0,6),px(39,37),function() overlay.Visible=false end,"close")
+ local options=scroll(overlay)
+ options.Position=px(14,52) options.Size=U(1,-28,1,-64)
+ local function choose(name,labels,current,onPick)
+  for _,b in ipairs(options:GetChildren()) do if b:IsA("TextButton") then b:Destroy() end end
+  caption.Text=name
+  for i,s in ipairs(labels) do
+   local n=i
+   local btn=control(options,s,px(0,0),U(1,-7,0,48),function()
+    overlay.Visible=false onPick(n)
+   end,nil,i==current)
+   btn.LayoutOrder=i
+  end
+  options.CanvasPosition=Vector2.zero
+  overlay.Visible=true overlay.Position=px(7,20)
+  ease(overlay,.2,{Position=px(7,6)})
+ end
  local function resize()
   local v=screen.AbsoluteSize
   local wide=v.X>v.Y*1.15
-  local w,h=wide and 610 or 420,wide and 358 or 470
+  local w,h=wide and 684 or 400,wide and 406 or 637
   panel.Size=px(w,h)
-  scale.Scale=math.min(1.12,(v.X-16)/w,(v.Y-12)/h)
-  local left=wide and 249 or 0
-  local top=wide and 0 or 104
-  filters.Size=wide and px(238,194) or U(1,0,0,96)
-  list.Position=px(left,top) list.Size=U(1,-left,1,-top)
-  empty.Position=px(left,top+12) empty.Size=U(1,-left,0,36)
-  layout.CellSize=wide and U(1/3,-6,.5,-4) or U(.5,-4,1/3,-6)
-  for _,b in ipairs(filters:GetChildren()) do
-   local i=b.LayoutOrder-1
-   b.Size=wide and U(1,0,0,42) or U(.5,-4,0,44)
-   b.Position=wide and px(0,i*49) or U(i%2*.5,i%2*4,0,math.floor(i/2)*52)
+  scale.Scale=math.max(.1,math.min(1.14,(v.X-18)/w,(v.Y-12)/h))
+  for _,left in ipairs({filters,gear}) do left.Size=wide and px(254,252) or U(1,0,0,252) end
+  for _,right in ipairs({results,detail}) do
+   right.Position=wide and px(266,0) or px(0,260)
+   right.Size=wide and U(1,-266,1,0) or U(1,0,1,-260)
   end
  end
  screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
- open()
- return {control=control,status=status,badge=badge,mark=mark,filters=filters,gear=gear,quest=quest,list=list,grid=grid,resize=resize}
+ resize() showPage(1) open()
+ return {showPage=showPage,mark=mark,badge=badge,status=status,control=control,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize}
 end
 local ui=buildUI()
 local control,status,badge,list=ui.control,ui.status,ui.badge,ui.list
@@ -215,13 +236,21 @@ pcall(function()
  local img=make("ImageLabel",badge,{Image=getcustomasset(file),Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Active=false})
  local logo=img:Clone()
  logo.Size=px(36,36) logo.Position=px(16,7) logo.Parent=ui.mark.Parent
- local function show() ui.mark.Visible=not logo.IsLoaded end
+ local function show() ui.mark.Visible=not logo.IsLoaded logo.Visible=logo.IsLoaded end
  logo:GetPropertyChangedSignal("IsLoaded"):Connect(show) show()
 end)
 local index,mode,revision,auto,busy,pending=0,1,0,false,false,nil
-local modes={"Cả hai","Quantum","RealKid","Public"}
+local modes={"QuantumOnyx + RealKid","QuantumOnyx","RealKid","Roblox công khai"}
+local reload,queued,low=false,false,false
+local queue=queue_on_teleport or (syn and syn.queue_on_teleport)
+local state=_G.ADZHopOnce
+_G.ADZHopOnce=nil
+if type(state)=="table" and type(state[1])=="number" and state[1]%1==0 and state[1]>=0 and state[1]<=#EVENT_DEFS and modes[state[2]] then
+ index,mode,low=state[1],state[2],state[3]==true
+else state=nil end
 local seen={}
 local function clear()
+ ui.empty.Visible=true ui.heading.Text="Máy chủ phù hợp"
  for _,v in ipairs(list:GetChildren()) do if v:IsA("TextButton") then v:Destroy() end end
  list.CanvasPosition=Vector2.zero
 end
@@ -243,6 +272,14 @@ join=function(row)
  if running then status.Text="Dừng nhiệm vụ trước" return end
  if pending or not screen.Parent then return end
  if row.t and os.time()-row.t>600 then status.Text="Đã cũ. Nhấn Làm mới." return end
+ if reload and not queued and type(queue)=="function" then
+  local code=string.format([=[if not game:IsLoaded() then game.Loaded:Wait() end
+_G.ADZHopOnce={%d,%d,%s}
+loadstring(game:HttpGet("https://raw.githubusercontent.com/vanan2005/hop/main/andepzai_hop.lua"))()]=],index,mode,tostring(low))
+  local ok,res=pcall(queue,code)
+  if not ok or res==false then reload=false status.Text="Không xếp được lệnh tải lại" return end
+  queued=true
+ end
  pending=row
  status.Text="Đang vào "..row.id:sub(1,8)
  seen[row.id]=true
@@ -335,11 +372,13 @@ local function requests(index,mode)
  end
  return urls
 end
+local U=UDim2.new
 local function refresh(trigger)
  if running then status.Text="Dừng nhiệm vụ trước" return end
 
  if busy or pending or not screen.Parent then return end
  busy=true
+ ui.empty.Text="Đang tìm máy chủ…"
  local rev=revision
  clear()
  local ok,rows,errors,late=pcall(function()
@@ -349,13 +388,24 @@ local function refresh(trigger)
  end)
  if revision~=rev then return end
  busy=false
- if not ok then status.Text="Lỗi tải: "..tostring(rows):sub(1,55) return end
+ if not ok then ui.empty.Text="Không tải được danh sách" status.Text="Lỗi tải: "..tostring(rows):sub(1,55) return end
+ if low then table.sort(rows,function(a,b)
+  if a.count~=b.count then return (a.count or math.huge)<(b.count or math.huge) end
+  return first(a,b)
+ end) end
+ ui.heading.Text="Máy chủ phù hợp  /  "..#rows
+ ui.empty.Visible=#rows==0
+ ui.empty.Text=(errors+late>0 and "Một số nguồn chưa phản hồi. Thử đổi nguồn hoặc tải lại." or "Chưa tìm thấy máy chủ phù hợp. Hãy chọn sự kiện khác.")
  local summary=#rows.." máy chủ • "..errors.." lỗi • "..late.." quá hạn"
  status.Text=summary
  for n=1,math.min(#rows,80) do
   local r=rows[n]
   local age=r.t and math.max(0,math.floor(os.time()-r.t)).."s" or "?"
-  control(list,r.source.." • "..r.label.." • "..age.." • "..(r.count or "?").." người\n"..r.id:sub(1,8).."   ›",px(0,0),UDim2.new(1,-6,0,46),function() join(r) end).LayoutOrder=n
+  local b=control(list,"Vào  ›",px(0,0),U(1,-6,0,57),function() join(r) end)
+  b.LayoutOrder=n b.TextXAlignment=Enum.TextXAlignment.Right b.TextColor3=rgb(255,211,74)
+  make("UIPadding",b,{PaddingRight=UDim.new(0,12)})
+  ui.title(b,r.label.."   ·   "..r.source,px(12,6),U(1,-75,0,21),14)
+  ui.title(b,(r.count or "?").." người   ·   "..age.."   ·   "..r.id:sub(1,8),px(12,29),U(1,-72,0,20),12,rgb(183,198,219))
  end
  if trigger and auto then
   local chain,last,count=nil,nil,0
@@ -372,35 +422,71 @@ local function refresh(trigger)
   status.Text="Chưa có máy phù hợp • "..errors.." lỗi • "..late.." quá hạn"
  end
 end
-local toggle
-local function reset()
- revision=revision+1 busy=false auto=false toggle.Text="Auto: tắt" clear() status.Text="Nhấn Làm mới"
+local function label(p,s,y)
+ return ui.title(p,s,px(3,y),U(1,-6,0,20),12,rgb(174,191,213))
 end
-local event,source
-event=control(ui.filters,(index==0 and "Tất cả 13" or EVENT_DEFS[index].Label).."  ›",px(9,52),UDim2.new(.59,-12,0,37),function()
-
+local function field(p,s,y,fn,icon,accent)
+ return control(p,s,px(0,y),U(1,0,0,43),fn,icon,accent)
+end
+local interval,nextPoll=30,0
+local event,source,toggle
+local function reset()
+ revision=revision+1 busy=false auto=false toggle.Text="Auto Hop • Tắt" clear()
+ status.Text="Chọn Tải lại để cập nhật"
+ ui.empty.Text="Chọn sự kiện hoặc tải lại danh sách."
+end
+local labels={"Tất cả 13 sự kiện"}
+for i,d in ipairs(EVENT_DEFS) do labels[i+1]=d.Label end
+local function draw()
+ event.Text=mode==4 and "Máy chủ công khai" or labels[index+1]
+ source.Text=modes[mode]
+end
+label(ui.filters,"SỰ KIỆN CẦN TÌM",0)
+event=field(ui.filters,"",23,function()
  if running then status.Text="Dừng nhiệm vụ trước" return end
- if mode==4 then return end
- index=(index+1)%(#EVENT_DEFS+1) event.Text=(index==0 and "Tất cả 13" or EVENT_DEFS[index].Label).."  ›" reset()
+ ui.choose("Chọn sự kiện",labels,index+1,function(i)
+  reset() index=i-1 if mode==4 then mode=1 end draw() refresh(false)
+ end)
 end,"event")
-event.LayoutOrder=1
-source=control(ui.filters,modes[mode].."  ›",UDim2.new(.59,3,0,52),UDim2.new(.41,-12,0,37),function()
-
+label(ui.filters,"NGUỒN MÁY CHỦ",73)
+source=field(ui.filters,"",96,function()
  if running then status.Text="Dừng nhiệm vụ trước" return end
- mode=mode%4+1 source.Text=modes[mode].."  ›" event.Text=mode==4 and "Máy chủ bất kỳ" or (index==0 and "Tất cả 13" or EVENT_DEFS[index].Label).."  ›" reset()
+ ui.choose("Chọn nguồn dữ liệu",modes,mode,function(i)
+  reset() mode=i draw() refresh(false)
+ end)
 end,"source")
-source.LayoutOrder=2
-local refreshButton=control(ui.filters,"Làm mới",px(9,95),UDim2.new(.5,-12,0,37),function() refresh(false) end,"refresh",true)
-refreshButton.LayoutOrder=3
-toggle=control(ui.filters,"Auto: tắt",UDim2.new(.5,3,0,95),UDim2.new(.5,-12,0,37),function()
-
- if running then status.Text="Dừng nhiệm vụ trước" return end
+field(ui.filters,"Tải lại danh sách",151,function() refresh(false) end,"refresh",true)
+toggle=field(ui.filters,"Auto Hop • Tắt",204,function()
+ if running or pending then status.Text="Đang thực hiện tác vụ khác" return end
+ if busy and not auto then status.Text="Chờ tải xong rồi bật Auto Hop" return end
  if auto then revision=revision+1 busy=false end
- auto=not auto toggle.Text=auto and "Auto: 30s" or "Auto: tắt"
- if auto then refresh(true) end
+ auto=not auto toggle.Text=auto and "Dừng Auto Hop" or "Auto Hop • Tắt"
+ if auto then refresh(true) nextPoll=os.clock()+interval else status.Text="Đã dừng Auto Hop" end
 end,"auto")
-toggle.LayoutOrder=4
--- Local Tool activation only. Range and cooldown are UI defaults.
+draw()
+local sortButton,periodButton,reloadButton
+label(ui.settings,"ƯU TIÊN MÁY CHỦ",0)
+local sorts={"Mới nhất trước","Ít người nhất trước"}
+sortButton=field(ui.settings,sorts[1],22,function()
+ ui.choose("Thứ tự máy chủ",sorts,low and 2 or 1,function(i)
+  low=i==2 sortButton.Text=sorts[i] if not running then refresh(false) end
+ end)
+end,"source")
+label(ui.settings,"CHU KỲ AUTO HOP",72)
+periodButton=field(ui.settings,"30 giây",94,function()
+ ui.choose("Tần suất quét",{"30 giây","60 giây","120 giây"},interval==30 and 1 or interval==60 and 2 or 3,function(i)
+  interval=({30,60,120})[i] nextPoll=os.clock()+interval periodButton.Text=interval.." giây"
+ end)
+end,"refresh")
+label(ui.settings,"SAU KHI ĐỔI MÁY CHỦ",145)
+reloadButton=field(ui.settings,"Tự tải lại script • Tắt",167,function()
+ if queued then status.Text="Đã xếp lệnh tải lại cho lần chuyển tới" return end
+ if type(queue)~="function" then status.Text="Thiếu queue_on_teleport • mở lại thủ công" return end
+ reload=not reload
+ reloadButton.Text=reload and "Tự tải lại script • Bật" or "Tự tải lại script • Tắt"
+ status.Text=reload and "Tải lại từ GitHub sau khi hop • Auto Hop sẽ dừng" or "Đã tắt tự tải lại"
+end,"hop")
+label(ui.settings,"Tải lại từ GitHub và giữ bộ lọc cho một lần hop.",221)
 local selected,weaponButton,combatButton
 local enabled=false
 local bosses={["rip_indra"]=true,["rip_indra True Form"]=true,["Dough King"]=true,Longma=true,Urban=true,Deandre=true,Diablo=true,["Factory Core"]=true,Core=true}
@@ -418,16 +504,18 @@ local function tools()
  table.sort(names)
  return names,found
 end
-weaponButton=control(ui.gear,"Chọn vũ khí ›",px(0,0),UDim2.new(.5,-4,0,44),function()
+label(ui.gear,"TRANG BỊ",73)
+weaponButton=field(ui.gear,"Chọn vũ khí",96,function()
  local names,items=tools()
- if #names==0 then weaponButton.Text="Không có vũ khí" return end
- selected=names[((table.find(names,selected) or 0)%#names)+1]
- weaponButton.Text=selected
- local h=me.Character and me.Character:FindFirstChildOfClass("Humanoid")
- if h and h.Health>0 then h:EquipTool(items[selected]) end
+ if #names==0 then status.Text="Không tìm thấy vũ khí trong túi" return end
+ ui.choose("Chọn trang bị",names,table.find(names,selected),function(i)
+  local h=me.Character and me.Character:FindFirstChildOfClass("Humanoid")
+  local item=items[names[i]]
+  if not h or h.Health<=0 or not item.Parent then status.Text="Cần chọn lại trang bị" return end
+  selected=names[i] weaponButton.Text=selected h:EquipTool(item)
+ end)
 end,"blade")
-combatButton=control(ui.gear,"Boss gần: tắt",UDim2.new(.5,4,0,0),UDim2.new(.5,-4,0,44),function()
-
+combatButton=field(ui.gear,"Boss gần: tắt",150,function()
  if running then status.Text="Dừng nhiệm vụ trước" return end
  if not enabled and not selected then status.Text="Chọn vũ khí trước" return end
  enabled=not enabled
@@ -471,7 +559,7 @@ local sea3=game.PlaceId==7449423635 or game.PlaceId==100117331123089
 local function stopJob(msg)
  epoch=epoch+1
  running=false
- start.Text="Bắt đầu"
+ start.Text="Bắt đầu nhiệm vụ"
  status.Text=msg
  local h=me.Character and me.Character:FindFirstChildOfClass("Humanoid")
  if h then h:Move(Vector3.zero) end
@@ -751,27 +839,33 @@ local function worker(token,job)
   task.wait(job<=2 and 3 or 1.2)
  end
 end
-local cards={}
+local descriptions={
+ "Sea 2   •   Nâng tộc\n\n1. Nhận nhiệm vụ Alchemist và nhặt ba hoa.\n2. Nộp hoa, gặp Wenlocktoad.\n3. Hoàn thành thử thách riêng của tộc.\nMột số tộc cần thao tác tay.",
+ "Sea 3   •   Temple of Time\n\n1. Kiểm tra V3 và tiến độ đền.\n2. Chuẩn bị Blue Gear trên đảo Mirage.\n3. Tìm và tương tác với cần gạt.\nKiểm tra lại kết quả trong đền.",
+ "Sea 3   •   Kiếm Yama\n\n1. Chọn vũ khí và nhận Elite Hunter.\n2. Săn Diablo, Deandre hoặc Urban đến 30 lượt.\n3. Đến thác nước, rút Sealed Katana.",
+ "Sea 3   •   Kiếm Tushita\n\n1. Tìm máy chủ có Rip Indra.\n2. Lấy Holy Torch và thắp 5 đuốc.\n3. Qua cửa, hạ Longma và kiểm tra kho.",
+ "Sea 3   •   Cursed Dual Katana\n\n1. Lấy Yama và Tushita, luyện mỗi kiếm lên 350 mastery.\n2. Làm thử thách Good và Evil.\n3. Hạ Cursed Skeleton Boss.\nMột số thử thách cần thao tác tay.",
+ "Sea 3   •   Soul Guitar / Skull Guitar\n\n1. Cầu nguyện vào đêm trăng tròn.\n2. Hạ đồng thời 6 zombie, giải bia mộ.\n3. Gặp Ghost, chỉnh bảng và màu sàn.\n4. Kiểm tra vật liệu trước khi chế tạo."
+}
+local hints={0,5,6,1,11,3}
+local picker,related
 local function paint()
- for n,b in ipairs(cards) do
-  b.TextColor3=n==choice and Color3.fromRGB(255,211,74) or Color3.fromRGB(235,240,249)
-  b.BackgroundTransparency=n==choice and .03 or .52
-  b.Text=(n==choice and "• " or "")..jobs[n]
- end
+ picker.Text=jobs[choice]
+ ui.itemTitle.Text=jobs[choice]
+ ui.steps.Text=descriptions[choice]
+ related.Text="Tìm server • "..labels[hints[choice]+1]
 end
-for i,label in ipairs(jobs) do
- local n=i
- local card=control(ui.grid,label,px(0,0),px(1,1),function()
-  if running then status.Text="Dừng nhiệm vụ hiện tại trước" return end
-  choice=n paint()
-  status.Text="Đã chọn "..jobs[n]
- end,({"race","lever","blade","torch","dual","music"})[i])
- card.LayoutOrder=n
- cards[n]=card
-end
+label(ui.gear,"VẬT PHẨM / NHIỆM VỤ",0)
+picker=field(ui.gear,"",22,function()
+ if running then status.Text="Dừng nhiệm vụ trước" return end
+ ui.choose("Chọn mục tiêu",jobs,choice,function(i) choice=i paint() status.Text="Đã chọn "..jobs[i] end)
+end,"task")
+related=field(ui.gear,"",204,function()
+ if running then status.Text="Dừng nhiệm vụ trước" return end
+ reset() index=hints[choice] mode=1 draw() ui.showPage(1) refresh(false)
+end,"hop")
 paint()
-ui.resize()
-start=control(ui.quest,"Bắt đầu",UDim2.new(0,0,1,-44),UDim2.new(1,0,0,44),function()
+start=control(ui.detail,"Bắt đầu nhiệm vụ",U(0,12,1,-52),U(1,-24,0,42),function()
  if running then stopJob("Đã dừng") return end
  if pending then return end
  reset()
@@ -781,4 +875,9 @@ start=control(ui.quest,"Bắt đầu",UDim2.new(0,0,1,-44),UDim2.new(1,0,0,44),f
  task.spawn(worker,epoch,choice)
 end,"play",true)
 
-while screen.Parent do task.wait(30) if auto then refresh(true) end end
+if state then sortButton.Text=sorts[low and 2 or 1] task.spawn(refresh,false) end
+while screen.Parent do
+ task.wait(1)
+ if not auto or busy then nextPoll=os.clock()+interval
+ elseif os.clock()>=nextPoll then refresh(true) nextPoll=os.clock()+interval end
+end
