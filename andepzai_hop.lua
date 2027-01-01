@@ -1,54 +1,4 @@
--- Andepzai Hop
--- Standalone helper for Blox Fruits:
---   * Auto Get Yama: farms Elite Hunters until 30, then pulls Sealed Katana.
---   * Auto Get Tushita: gets Holy Torch, lights the five torches and kills Longma.
---   * Auto Pull Lever: enters the Temple flow and fires the Temple of Time lever.
---   * Server hop: optional fallback when the current server has no target.
---
--- The three jobs are intentionally independent from the main Andepzai hub.
--- Enable only the job you want to run at a time.
-
-local genv=(type(getgenv)=="function" and getgenv()) or _G
-if type(genv.__ADZ_HOP_DESTROY)=="function" then
-    pcall(genv.__ADZ_HOP_DESTROY)
-end
-
-local Players=game:GetService("Players")
-local LP=Players.LocalPlayer
-if not LP then
-    pcall(function()
-        Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
-    end)
-    LP=Players.LocalPlayer
-end
-if not LP then return end
-local RS=game:GetService("ReplicatedStorage")
-local WS=game:GetService("Workspace")
-local HttpService=game:GetService("HttpService")
-local TeleportService=game:GetService("TeleportService")
-local TweenService=game:GetService("TweenService")
-local RunService=game:GetService("RunService")
-local UIS=game:GetService("UserInputService")
-local StarterGui=game:GetService("StarterGui")
-
-local alive=true
-local cfg={
-    Yama=false,Tushita=false,Lever=false,
-    AutoHop=false,AutoEventHop=false,
-    AvoidVisited=true,HopSource="Auto",EventTarget="Any Event",
-    SortMode="Lowest Players",MinPlayers=0,MaxPlayers=12,
-    FeedMaxAge=600,RefreshPages=3,AutoInterval=30,
-}
-local workers={}
-local controls={}
-local lastHopAt=-math.huge
-local lastStatusAt=0
-local statusText="Ready"
-local statusLabel
-local jobStatusLabel
-local hopping=false
-local renderServerList
-
+-- Andepzai Hop | QuantumOnyx + RealKid | mobile UI
 local EVENT_DEFS={
     {Key="ripindra",Label="Rip Indra"},
     {Key="doughking",Label="Dough King"},
@@ -64,2895 +14,771 @@ local EVENT_DEFS={
     {Key="legendarysword",Label="Legendary Sword"},
     {Key="fruit",Label="Fruit"},
 }
-
-local eventByLabel={}
-for _,definition in ipairs(EVENT_DEFS) do eventByLabel[definition.Label]=definition end
-
-local hopState={
-    Servers={},Selected=nil,LastRefresh=0,LastFeed=0,
-    LastError=nil,PageCount=0,Busy=false,Monitor=nil,
-    CurrentSource="Auto",CurrentTarget="Any Event",
+-- Aliases from 09_RealKidHop.lua. A missing target leaves Quantum available.
+local aliases={
+ ripindra={"Rip_Indra","rip_indra","rip_indra True Form"}, doughking={"Dough King"},
+ elites={"Diablo","Deandre","Urban"},fullmoon={"Full Moon 5/5"},nearfullmoon={"Near Full Moon"},
+ mirage={"Mirage Island","MysticIsland"}, kitsune={"Kitsune Island","KitsuneIsland"},
+ prehistoric={"Prehistoric Island","PrehistoricIsland"},factory={"Core","Factory Core"},
+ fourhours={"Server 4 Hours"},pirate={"Pirate Raid"},legendarysword={"Shizu","Oroshi","Saishi"},fruit={"AllFruits"}
 }
-local feedCache={}
-local serverListFrame
-local serverListStatus
-local currentServerLabel
-local eventTabBar
-local renderEventTabs
-local eventTabButtons={}
-local activeEventTab="Rip Indra"
-local redraw
-local sourceControl
-local eventControl
-local sortControl
-local maxPlayersControl
-local minPlayersControl
-
-local firePrompt=(type(fireproximityprompt)=="function" and fireproximityprompt) or genv.fireproximityprompt
-local fireClick=(type(fireclickdetector)=="function" and fireclickdetector) or genv.fireclickdetector
-local fireTouch=(type(firetouchinterest)=="function" and firetouchinterest) or genv.firetouchinterest
-local requestFn=genv.request or genv.http_request or genv.httpRequest
-if type(requestFn)~="function" and type(request)=="function" then requestFn=request end
-if type(requestFn)~="function" and type(http_request)=="function" then requestFn=http_request end
-if type(requestFn)~="function" and type(syn)=="table" and type(syn.request)=="function" then
-    requestFn=syn.request
+local function valid(id)
+ return type(id)=="string" and #id==36 and id:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x+$")~=nil
+end
+local function stamp(v)
+ local t=tonumber(v)
+ if t then return t>1e11 and t/1000 or t end
+ if type(v)=="string" then
+  local ok,d=pcall(function() return DateTime.fromIsoDate(v).UnixTimestamp end)
+  if ok then return d end
+ end
+end
+local function normalize(e,place,current,now,source)
+ if type(e)~="table" then return end
+ local id=e.jobId or e.JobId or e.jobID or e.id
+ if not valid(id) or id:lower()==current:lower() or tonumber(e.placeId or e.PlaceId or place)~=place then return end
+ local t=stamp(e.updated_at or e.createdAt or e.timestamp or e.time)
+ if t and (now-t>600 or t>now+30) then return end
+ local p=e.player_count or e.players or e.playing
+ local a,b=tostring(p):match("^(%d+)%s*/%s*(%d+)$")
+ local count,cap=tonumber(a or p),tonumber(b or e.maxPlayers or e.max)
+ if count and (count<0 or count%1~=0 or (cap and count>=cap)) then return end
+ return {id=id:lower(),t=t,count=count,source=source}
+end
+local function first(a,b)
+ if a.t~=b.t then return (a.t or 0)>(b.t or 0) end
+ if a.count~=b.count then return (a.count or math.huge)<(b.count or math.huge) end
+ return a.id<b.id
+end
+-- UI
+local players=game:GetService("Players")
+local me=players.LocalPlayer
+local http=game:GetService("HttpService")
+local tp=game:GetService("TeleportService")
+local gui=me:WaitForChild("PlayerGui")
+local old=gui:FindFirstChild("ADZEvents")
+if old then old:Destroy() end
+local function make(kind,parent,props)
+ local o=Instance.new(kind)
+ for k,v in pairs(props) do o[k]=v end
+ o.Parent=parent
+ return o
 end
-
-local function aliveNow()
-    return alive and LP and LP.Parent ~= nil
-end
-
-local function setStatus(text)
-    statusText=tostring(text or "")
-    if statusLabel and statusLabel.Parent then
-        statusLabel.Text="Status: "..statusText
-    end
-end
-
-local function notify(title,text)
-    pcall(function()
-        StarterGui:SetCore("SendNotification",{
-            Title=tostring(title or "Andepzai Hop"),
-            Text=tostring(text or ""),
-            Duration=4,
-        })
-    end)
-end
-
-local function getCommF()
-    local remotes=RS:FindFirstChild("Remotes")
-    local remote=remotes and remotes:FindFirstChild("CommF_")
-    return remote
-end
-
-local function invoke(...)
-    local remote=getCommF()
-    if not remote then return nil end
-    local args={...}
-    local ok,result=pcall(function()
-        return remote:InvokeServer(table.unpack(args))
-    end)
-    return ok and result or nil
-end
-
-local function body()
-    local character=LP.Character
-    local humanoid=character and character:FindFirstChildOfClass("Humanoid")
-    local root=character and character:FindFirstChild("HumanoidRootPart")
-    return character,humanoid,root
-end
-
-local function objectPosition(object)
-    if not object then return nil end
-    if object:IsA("BasePart") then return object.Position end
-    if object:IsA("Model") then
-        local ok,pivot=pcall(object.GetPivot,object)
-        if ok and pivot then return pivot.Position end
-        local part=object.PrimaryPart or object:FindFirstChildWhichIsA("BasePart",true)
-        return part and part.Position or nil
-    end
-    local part=object:FindFirstChildWhichIsA("BasePart",true)
-    return part and part.Position or nil
-end
-
-local function descendants(root, predicate)
-    if not root then return nil end
-    for _,item in ipairs(root:GetDescendants()) do
-        local ok,result=pcall(predicate,item)
-        if ok and result then return item end
-    end
-    return nil
-end
-
-local function findNamed(name, root)
-    root=root or WS:FindFirstChild("Map") or WS
-    if root.Name==name then return root end
-    return descendants(root,function(item) return item.Name==name end)
-end
-
-local function findEnemy(names)
-    local enemies=WS:FindFirstChild("Enemies")
-    if not enemies then return nil end
-    local wanted={}
-    for _,name in ipairs(names) do wanted[string.lower(name)]=true end
-    for _,mob in ipairs(enemies:GetChildren()) do
-        local hum=mob:FindFirstChildOfClass("Humanoid")
-        local root=mob:FindFirstChild("HumanoidRootPart")
-        if hum and root and hum.Health>0 and wanted[string.lower(mob.Name)] then
-            return mob
-        end
-    end
-    return nil
-end
-
-local itemCache={Value={},At=0}
-local function getTool(name)
-    local lower=string.lower(name)
-    local character=LP.Character
-    local backpack=LP:FindFirstChildOfClass("Backpack")
-    for _,container in ipairs({character,backpack}) do
-        if container then
-            for _,item in ipairs(container:GetChildren()) do
-                if item:IsA("Tool") and string.lower(item.Name)==lower then return item end
-            end
-        end
-    end
-    return nil
-end
-
-local function inventoryHas(name)
-    if getTool(name) then return true end
-    local now=os.clock()
-    local cacheKey=string.lower(name)
-    if now-itemCache.At>5 then
-        itemCache.At=now
-        itemCache.Value={}
-        local inventory=invoke("getInventory")
-        if type(inventory)=="table" then
-            for _,item in pairs(inventory) do
-                if type(item)=="table" and item.Name then
-                    itemCache.Value[string.lower(tostring(item.Name))]=true
-                end
-            end
-        end
-    end
-    return itemCache.Value[cacheKey]==true
-end
-
-local function equipMelee()
-    local character,humanoid=body()
-    if not humanoid then return nil end
-    local backpack=LP:FindFirstChildOfClass("Backpack")
-    for _,container in ipairs({character,backpack}) do
-        if container then
-            for _,tool in ipairs(container:GetChildren()) do
-                if tool:IsA("Tool") and (tool.ToolTip=="Melee" or tool:GetAttribute("WeaponType")=="Melee") then
-                    if tool.Parent==backpack then pcall(humanoid.EquipTool,humanoid,tool) end
-                    return tool
-                end
-            end
-        end
-    end
-    return character and character:FindFirstChildOfClass("Tool")
-end
-
-local function equipToolByName(name)
-    local character,humanoid=body()
-    if not humanoid then return nil end
-    local exact=getTool(name)
-    if exact then
-        local backpack=LP:FindFirstChildOfClass("Backpack")
-        if exact.Parent==backpack then pcall(humanoid.EquipTool,humanoid,exact) end
-        return exact
-    end
-    return nil
-end
-
--- Same movement model used by the main hub: steer a BodyVelocity every
--- Heartbeat and only align the CFrame after the character is already within
--- the arrival radius.  This prevents item/target jobs from visibly snapping.
-local flight={Token=0,BodyVelocity=nil,Root=nil,Owned=false}
-
-local function releaseFlight()
-    flight.Token=flight.Token+1
-    local bv=flight.BodyVelocity
-    local mainFly=genv.__AZ_FlyMove
-    if bv then
-        if type(mainFly)=="table" and type(mainFly.CharRelease)=="function" and not flight.Owned then
-            pcall(mainFly.CharRelease,bv)
-        else
-            pcall(function()
-                bv.Velocity=Vector3.zero
-                bv:Destroy()
-            end)
-        end
-    end
-    flight.BodyVelocity=nil
-    flight.Root=nil
-    flight.Owned=false
-end
-
-local function acquireFlight(root)
-    local mainFly=genv.__AZ_FlyMove
-    if type(mainFly)=="table" and type(mainFly.CharAcquire)=="function" then
-        local ok,bv=pcall(mainFly.CharAcquire,root,flight.BodyVelocity)
-        if ok and bv then
-            flight.Owned=false
-            return bv
-        end
-    end
-    local bv=root:FindFirstChild("ADZ_HopFloatForce")
-    if bv and not bv:IsA("BodyVelocity") then
-        pcall(bv.Destroy,bv)
-        bv=nil
-    end
-    if not bv then
-        bv=Instance.new("BodyVelocity")
-        bv.Name="ADZ_HopFloatForce"
-        bv.Parent=root
-    end
-    bv.MaxForce=Vector3.new(9e9,9e9,9e9)
-    bv.P=1250
-    bv.Velocity=Vector3.zero
-    flight.Owned=true
-    return bv
-end
-
-local function flyTo(targetCFrame,label)
-    if not aliveNow() or typeof(targetCFrame)~="CFrame" then return false end
-    local character,humanoid,root=body()
-    if not character or not humanoid or not root or humanoid.Health<=0 or root.Anchored then return false end
-    local distance=(root.Position-targetCFrame.Position).Magnitude
-    if distance<=9 then return true end
-    if label then statusText="Flying to "..label end
-
-    releaseFlight()
-    local token=flight.Token
-    local bv=acquireFlight(root)
-    flight.BodyVelocity=bv
-    flight.Root=root
-    local arrived=false
-    local started=os.clock()
-    local timeout=math.clamp(distance/110+3,5,24)
-    while aliveNow() and token==flight.Token and root.Parent and os.clock()-started<timeout do
-        local dt=RunService.Heartbeat:Wait()
-        if token~=flight.Token then break end
-        local currentCharacter,currentHumanoid,currentRoot=body()
-        if currentCharacter~=character or currentRoot~=root or not currentHumanoid or currentHumanoid.Health<=0 or root.Anchored then
-            break
-        end
-        local delta=targetCFrame.Position-root.Position
-        local remaining=delta.Magnitude
-        if remaining<=8 then
-            arrived=true
-            break
-        end
-        local speed=math.clamp(distance/2.5,140,350)
-        local stepSpeed=math.min(speed,remaining/math.max(dt,1e-3))
-        bv.Velocity=delta.Unit*stepSpeed
-        root.AssemblyAngularVelocity=Vector3.zero
-    end
-
-    if arrived and aliveNow() and token==flight.Token and root.Parent then
-        -- Main hub also performs this tiny final alignment after the flight;
-        -- it is never used as the long-distance movement itself.
-        root.CFrame=targetCFrame
-        root.AssemblyLinearVelocity=Vector3.zero
-        root.AssemblyAngularVelocity=Vector3.zero
-    end
-    if token==flight.Token then releaseFlight() end
-    return arrived and aliveNow()
-end
-
-local function moveTo(position,label)
-    if typeof(position)~="Vector3" then return false end
-    return flyTo(CFrame.new(position),label)
-end
-
-local function triggerObject(object)
-    if not object then return false end
-    local prompt=object:IsA("ProximityPrompt") and object or descendants(object,function(item)
-        return item:IsA("ProximityPrompt")
-    end)
-    if prompt and type(firePrompt)=="function" then
-        local ok=pcall(firePrompt,prompt,1)
-        if ok then return true end
-    end
-    local click=object:IsA("ClickDetector") and object or descendants(object,function(item)
-        return item:IsA("ClickDetector")
-    end)
-    if click and type(fireClick)=="function" then
-        local ok=pcall(fireClick,click)
-        if ok then return true end
-    end
-    return false
-end
-
-local attackRemote,hitRemote
-local function locateCombatRemotes()
-    if attackRemote and hitRemote then return true end
-    for _,item in ipairs(RS:GetDescendants()) do
-        if item:IsA("RemoteEvent") then
-            if item.Name=="RE/RegisterAttack" or item.Name=="RegisterAttack" then attackRemote=item end
-            if item.Name=="RE/RegisterHit" or item.Name=="RegisterHit" then hitRemote=item end
-        end
-    end
-    return attackRemote~=nil and hitRemote~=nil
-end
-
-local function attackMob(mob)
-    if not mob then return false end
-    local hum=mob:FindFirstChildOfClass("Humanoid")
-    local targetRoot=mob:FindFirstChild("HumanoidRootPart")
-    local head=mob:FindFirstChild("Head") or targetRoot
-    if not hum or not targetRoot or hum.Health<=0 or not head then return false end
-    local targetCFrame=CFrame.new(targetRoot.Position+Vector3.new(0,0,8),targetRoot.Position)
-    if not flyTo(targetCFrame,"combat target") then return false end
-    local _,_,root=body()
-    if not root then return false end
-    root.AssemblyLinearVelocity=Vector3.zero
-    local tool=equipMelee()
-    if tool then pcall(tool.Activate,tool) end
-    if locateCombatRemotes() then
-        pcall(function()
-            attackRemote:FireServer(0)
-            hitRemote:FireServer(head,{{mob,head}})
-        end)
-    end
-    return true
-end
-
-local function httpGet(url)
-    local requestError
-    if type(requestFn)=="function" then
-        local ok,response=pcall(requestFn,{Url=url,Method="GET",Headers={Accept="application/json"},Timeout=10})
-        if ok and type(response)=="table" then
-            local status=tonumber(response.StatusCode or response.Status or 200) or 200
-            local body=response.Body or response.body
-            if status>=200 and status<300 and type(body)=="string" and body~="" then
-                return true,body
-            end
-            requestError="HTTP "..tostring(status)
-        elseif not ok then
-            requestError=tostring(response)
-        end
-    end
-    if type(game.HttpGet)=="function" then
-        local ok,result=pcall(function() return game:HttpGet(url) end)
-        if ok and type(result)=="string" and result~="" then return true,result end
-        if not ok then requestError=tostring(result) end
-    end
-    return false,requestError or "HTTP unavailable"
-end
-
-local function urlEncode(value)
-    local text=tostring(value or "")
-    return (text:gsub("([^%w%-%_%.~])",function(char)
-        return string.format("%%%02X",string.byte(char))
-    end))
-end
-
-local function parseUtc(value)
-    if type(value)=="number" then
-        if value>100000000000 then return value/1000 end
-        return value
-    end
-    local text=tostring(value or "")
-    local y,mo,d,h,mi,sec=text:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)[T%s](%d%d):(%d%d):(%d%d)")
-    if not y then return nil end
-    y,mo,d,h,mi,sec=tonumber(y),tonumber(mo),tonumber(d),tonumber(h),tonumber(mi),tonumber(sec)
-    if not y or not mo or not d or mo<1 or mo>12 or d<1 or d>31 then return nil end
-    if mo<=2 then y=y-1 end
-    local era=math.floor(y/400)
-    local yoe=y-era*400
-    local mp=(mo+9)%12
-    local doy=math.floor((153*mp+2)/5)+d-1
-    local doe=yoe*365+math.floor(yoe/4)-math.floor(yoe/100)+doy
-    return (era*146097+doe-719468)*86400+h*3600+mi*60+sec
-end
-
-local function parsePlayers(value,fallbackMax)
-    local current,maximum=tostring(value or ""):match("^(%d+)%s*/%s*(%d+)$")
-    current,maximum=tonumber(current),tonumber(maximum)
-    if not current then
-        current=tonumber(value)
-        maximum=tonumber(fallbackMax)
-    end
-    return current or 0,maximum or 12
-end
-
-local function visitedData()
-    local visited=genv.__ADZ_HOP_VISITED
-    if type(visited)~="table" then
-        visited={}
-        genv.__ADZ_HOP_VISITED=visited
-    end
-    local seen={}
-    for key,value in pairs(visited) do
-        if type(key)=="number" then
-            if type(value)=="string" then seen[value]=true end
-        elseif value==true then
-            seen[tostring(key)]=true
-        end
-    end
-    return visited,seen
-end
-
-local function rememberVisited(id)
-    if type(id)~="string" or id=="" then return end
-    local visited=visitedData()
-    if not table.find(visited,id) then table.insert(visited,id) end
-    while #visited>80 do table.remove(visited,1) end
-end
-
-local function normalizeServer(entry,source,eventName,age)
-    if type(entry)~="table" then return nil end
-    local id=entry.id or entry.jobId or entry.jobID or entry.JobId or entry.instanceId
-    if type(id)~="string" or id=="" then return nil end
-    local playing,maximum=parsePlayers(entry.players or entry.playing or entry.Playing,entry.maxPlayers or entry.max or entry.Max)
-    local place=tonumber(entry.placeId or entry.PlaceId or game.PlaceId) or game.PlaceId
-    return {
-        Id=id,PlaceId=place,Players=playing,MaxPlayers=maximum,
-        Age=tonumber(age) or 0,Source=source or "Public",Event=eventName,
-        Detail=entry.eliteName or entry.detail or entry.name,
-        Random=math.random(),
-    }
-end
-
-local function usableServer(server,ignoreVisited,seen)
-    if not server or type(server.Id)~="string" or server.Id==game.JobId then return false end
-    if server.Players>=server.MaxPlayers then return false end
-    if server.Players<(tonumber(cfg.MinPlayers) or 0) then return false end
-    if server.Players>(tonumber(cfg.MaxPlayers) or 12) then return false end
-    if not ignoreVisited and cfg.AvoidVisited and seen[server.Id] then return false end
-    return true
-end
-
-local function decodeJson(raw)
-    local ok,data=pcall(function() return HttpService:JSONDecode(raw) end)
-    return ok and type(data)=="table" and data or nil
-end
-
-local function fetchPublicServers(ignoreVisited)
-    local _,seen=visitedData()
-    local result,unique={},{}
-    local cursor=nil
-    local pages=math.clamp(tonumber(cfg.RefreshPages) or 3,1,10)
-    for page=1,pages do
-        local url="https://games.roblox.com/v1/games/"..tostring(game.PlaceId).."/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=100"
-        if cursor and cursor~="" then url=url.."&cursor="..urlEncode(cursor) end
-        local ok,raw=httpGet(url)
-        if not ok then return result,"Public server list unavailable" end
-        local parsed=decodeJson(raw)
-        if not parsed or type(parsed.data)~="table" then return result,"Invalid public server response" end
-        for _,entry in ipairs(parsed.data) do
-            local server=normalizeServer(entry,"Public",nil,0)
-            if server and not unique[server.Id] then
-                unique[server.Id]=true
-                if usableServer(server,ignoreVisited,seen) then result[#result+1]=server end
-            end
-        end
-        cursor=parsed.nextPageCursor
-        if type(cursor)~="string" or cursor=="" then break end
-    end
-    return result,nil
-end
-
-local function eventEntries(payload,key)
-    if type(payload)~="table" then return {} end
-    if type(payload[key])=="table" then return payload[key] end
-    if type(payload.data)=="table" then
-        if type(payload.data[key])=="table" then return payload.data[key] end
-        if #payload.data>0 then return payload.data end
-    end
-    if #payload>0 then return payload end
-    return {}
-end
-
-local function fetchQuantum(def,ignoreVisited)
-    local cached=feedCache[def.Key]
-    if cached and os.clock()-cached.At<15 and cached.IgnoreVisited==ignoreVisited then
-        return cached.List,cached.Error
-    end
-    local _,seen=visitedData()
-    local ok,raw=httpGet("https://api.quantumonyx.cc/api/logs/"..def.Key)
-    if not ok then
-        feedCache[def.Key]={At=os.clock(),IgnoreVisited=ignoreVisited,List={},Error="Quantum feed unavailable"}
-        return {},"Quantum feed unavailable"
-    end
-    local payload=decodeJson(raw)
-    if not payload then
-        feedCache[def.Key]={At=os.clock(),IgnoreVisited=ignoreVisited,List={},Error="Quantum feed JSON invalid"}
-        return {},"Quantum feed JSON invalid"
-    end
-    local now=os.time()
-    local newest,result={},{}
-    for _,entry in ipairs(eventEntries(payload,def.Key)) do
-        local id=entry.jobId or entry.jobID or entry.JobId or entry.id
-        local place=tonumber(entry.placeId or entry.PlaceId or game.PlaceId)
-        local stamp=parseUtc(entry.timestamp or entry.time or entry.createdAt)
-        local age=stamp and math.max(0,now-stamp) or 0
-        local server=normalizeServer({
-            id=id,placeId=place,players=entry.players or entry.playing,
-            maxPlayers=entry.maxPlayers or entry.max,
-            eliteName=entry.eliteName or entry.detail,
-        },"Quantum",def.Label,age)
-        if server and (not place or place==game.PlaceId) and age<=cfg.FeedMaxAge and usableServer(server,ignoreVisited,seen) then
-            local old=newest[server.Id]
-            if not old or server.Age<old.Age then newest[server.Id]=server end
-        end
-    end
-    for _,server in pairs(newest) do result[#result+1]=server end
-    table.sort(result,function(a,b)
-        if a.Age~=b.Age then return a.Age<b.Age end
-        return a.Players<b.Players
-    end)
-    feedCache[def.Key]={At=os.clock(),IgnoreVisited=ignoreVisited,List=result,Error=(#result==0 and "No fresh server in feed" or nil)}
-    return result,feedCache[def.Key].Error
-end
-
-local function collectServers(sourceOverride,targetOverride,ignoreVisited)
-    local source=sourceOverride or cfg.HopSource
-    local target=targetOverride or cfg.EventTarget
-    if source=="Auto" then
-        source=(target and target~="Any Event") and "Quantum Events" or "Public Servers"
-    end
-    local result,unique,errors={}, {}, {}
-    if source=="Public Servers" then
-        local list,err=fetchPublicServers(ignoreVisited)
-        for _,server in ipairs(list) do unique[server.Id]=server end
-        if err then errors[#errors+1]=err end
-    else
-        local definitions={}
-        if target and target~="Any Event" and eventByLabel[target] then
-            definitions={eventByLabel[target]}
-        else
-            definitions=EVENT_DEFS
-        end
-        for _,definition in ipairs(definitions) do
-            local list,err=fetchQuantum(definition,ignoreVisited)
-            for _,server in ipairs(list) do
-                local old=unique[server.Id]
-                if not old or server.Age<old.Age then unique[server.Id]=server end
-            end
-            if err and err~="No fresh server in feed" then errors[#errors+1]=definition.Label..": "..err end
-        end
-    end
-    for _,server in pairs(unique) do result[#result+1]=server end
-    local mode=cfg.SortMode
-    table.sort(result,function(a,b)
-        if mode=="Newest Event" then
-            if a.Age~=b.Age then return a.Age<b.Age end
-        elseif mode=="Random" then
-            return a.Random<b.Random
-        else
-            if a.Players~=b.Players then return a.Players<b.Players end
-        end
-        return a.Id<b.Id
-    end)
-    return result,#errors>0 and table.concat(errors," | ") or nil,source
-end
-
-local function refreshServers(reason,force,ignoreVisited,sourceOverride,targetOverride)
-    if hopState.Busy and not force then return false,"busy" end
-    hopState.Busy=true
-    setStatus("Refreshing server list"..(reason and (" • "..reason) or ""))
-    local ok,list,err,source=pcall(collectServers,sourceOverride,targetOverride,ignoreVisited==true)
-    hopState.Busy=false
-    if not ok then
-        hopState.Servers={};hopState.LastError=tostring(list)
-        setStatus("Hop scan error: "..tostring(list))
-        if renderServerList then renderServerList() end
-        return false,hopState.LastError
-    end
-    hopState.Servers=list or {}
-    hopState.LastRefresh=os.clock()
-    hopState.LastError=err
-    hopState.CurrentSource=source or cfg.HopSource
-    hopState.CurrentTarget=targetOverride or cfg.EventTarget
-    if renderServerList then renderServerList() end
-    if #hopState.Servers>0 then
-        setStatus(#hopState.Servers.." server found • "..tostring(source))
-    else
-        setStatus(err or "No server matches the current filter")
-    end
-    return #hopState.Servers>0,err
-end
-
--- Blox Fruits exposes an in-game server browser RemoteFunction.  The main
--- Andepzai hub uses that route first; it handles a fresh JobId more reliably
--- than calling TeleportService directly.  Keep TeleportService as a fallback
--- for executors/games where the remote is missing or rejects the request.
-local function joinServerInstance(placeId,jobId)
-    if type(jobId)~="string" or jobId=="" then
-        return false,"invalid JobId"
-    end
-    placeId=tonumber(placeId) or game.PlaceId
-    local browser=RS:FindFirstChild("__ServerBrowser")
-    local browserError
-    if not browser then
-        local ok,found=pcall(function()
-            return RS:WaitForChild("__ServerBrowser",3)
-        end)
-        if ok then browser=found end
-    end
-    if browser and browser:IsA("RemoteFunction") then
-        local ok,result=pcall(function()
-            return browser:InvokeServer("teleport",jobId)
-        end)
-        if ok and result~=false then
-            return true,"__ServerBrowser"
-        end
-        if ok then
-            browserError="server browser rejected the JobId"
-        else
-            browserError=tostring(result)
-        end
-    end
-    local ok,err=pcall(function()
-        TeleportService:TeleportToPlaceInstance(placeId,jobId,LP)
-    end)
-    if ok then return true,"TeleportService" end
-    return false,err or browserError
-end
-
-local function teleportToServer(server,reason,force)
-    if hopping then return false,"teleport already running" end
-    if not server or type(server.Id)~="string" then return false,"no server selected" end
-    if server.Id==game.JobId then return false,"already in this server" end
-    if not force and os.clock()-lastHopAt<15 then
-        setStatus("Hop cooldown: "..math.ceil(15-(os.clock()-lastHopAt)).."s")
-        return false,"cooldown"
-    end
-    lastHopAt=os.clock()
-    hopping=true
-    hopState.Selected=server
-    rememberVisited(game.JobId)
-    setStatus("Teleporting • "..tostring(server.Players).." players"..(reason and (" • "..reason) or ""))
-    local queue=genv.queue_on_teleport or genv.queueonteleport or genv.queue_on_tp
-    local resumeUrl=genv.__ADZ_HOP_SCRIPT_URL
-    if type(queue)=="function" and type(resumeUrl)=="string" and resumeUrl~="" then
-        pcall(queue,"loadstring(game:HttpGet("..string.format("%q",resumeUrl).."))()")
-    end
-    local place=tonumber(server.PlaceId) or game.PlaceId
-    local ok,methodOrError=joinServerInstance(place,server.Id)
-    hopping=false
-    if not ok then
-        setStatus("Join failed: "..tostring(methodOrError))
-        return false,methodOrError
-    end
-    setStatus("Joining via "..tostring(methodOrError))
-    return true
-end
-
-local function serverHop(reason,force)
-    if hopping then return false end
-    if not force and not (cfg.AutoHop or cfg.AutoEventHop) then return false end
-    if not force and os.clock()-lastHopAt<15 then return false end
-    local source=cfg.HopSource
-    local target=cfg.EventTarget
-    local needsRefresh=(os.clock()-hopState.LastRefresh>8)
-        or hopState.CurrentSource==nil
-        or hopState.CurrentSource~=((source=="Auto" and target~="Any Event") and "Quantum Events" or source)
-        or hopState.CurrentTarget~=target
-    if needsRefresh or #hopState.Servers==0 then
-        local found=refreshServers(reason or "auto",true,false)
-        if not found and source=="Auto" and target~="Any Event" then
-            found=refreshServers("public fallback",true,false,"Public Servers","Any Event")
-        end
-        if not found then return false end
-    end
-    local targetServer=hopState.Servers[1]
-    if not targetServer then setStatus("No available server");return false end
-    return teleportToServer(targetServer,reason or "hop",force)
-end
-
-local function rejoinCurrent()
-    if hopping then return false end
-    hopping=true
-    setStatus("Rejoining current server")
-    local ok,err=pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId,game.JobId,LP) end)
-    hopping=false
-    if not ok then setStatus("Rejoin failed: "..tostring(err)) end
-    return ok
-end
-
-local function startHopMonitor()
-    if hopState.Monitor then return end
-    hopState.Monitor=task.spawn(function()
-        while aliveNow() do
-            if cfg.AutoEventHop then
-                if cfg.EventTarget=="Any Event" then
-                    setStatus("Choose one event for Auto Event Hop")
-                else
-                    serverHop("event: "..tostring(cfg.EventTarget),false)
-                end
-            end
-            local interval=math.clamp(tonumber(cfg.AutoInterval) or 30,10,300)
-            task.wait(interval)
-        end
-        hopState.Monitor=nil
-    end)
-end
-
-local function stopHopMonitor()
-    if hopState.Monitor and type(task.cancel)=="function" then
-        pcall(task.cancel,hopState.Monitor)
-    end
-    hopState.Monitor=nil
-end
-
-local function stopFeature(key)
-    cfg[key]=false
-end
-
-local function runYama()
-    if inventoryHas("Yama") then
-        statusText="Yama already owned"
-        stopFeature("Yama")
-        return
-    end
-    local progress=tonumber(invoke("EliteHunter","Progress")) or 0
-    if progress<30 then
-        statusText="Elite Hunter progress: "..progress.."/30"
-        invoke("EliteHunter")
-        local mob=findEnemy({"Deandre","Diablo","Urban"})
-        if mob then
-            local root=mob:FindFirstChild("HumanoidRootPart")
-            if root then moveTo(root.Position+Vector3.new(0,0,8),"Elite Hunter") end
-            attackMob(mob)
-        elseif cfg.AutoHop then
-            serverHop("Elite Hunter not found",false)
-        end
-        return
-    end
-    local katana=findNamed("SealedKatana")
-    if not katana then
-        statusText="30/30 • finding Sealed Katana"
-        moveTo(Vector3.new(5251.9,17.2,453.6),"Waterfall")
-        return
-    end
-    local position=objectPosition(katana)
-    if position then moveTo(position+Vector3.new(0,3,0),"Sealed Katana") end
-    if triggerObject(katana) then
-        statusText="Pulled Sealed Katana"
-        task.wait(1)
-    else
-        statusText="Sealed Katana prompt unavailable"
-    end
-end
-
-local function getTushitaProgress()
-    local result=invoke("TushitaProgress")
-    return type(result)=="table" and result or nil
-end
-
-local function touchHolyTorch()
-    local waterfall=findNamed("Waterfall")
-    if not waterfall then
-        moveTo(Vector3.new(5713.5,38.4,255.2),"Holy Torch waterfall")
-        return
-    end
-    local hitbox=descendants(waterfall,function(item)
-        return item.Name=="Hitbox" and item:IsA("BasePart")
-    end)
-    local _,_,root=body()
-    if hitbox and root then
-        moveTo(hitbox.Position+Vector3.new(0,2,0),"Holy Torch")
-        if type(fireTouch)=="function" then
-            pcall(fireTouch,root,hitbox,0)
-            pcall(fireTouch,root,hitbox,1)
-        end
-    end
-end
-
-local function runTushita()
-    if inventoryHas("Tushita") then
-        statusText="Tushita already owned"
-        stopFeature("Tushita")
-        return
-    end
-    local progress=getTushitaProgress()
-    if not progress then
-        statusText="Waiting for Tushita progress"
-        return
-    end
-    if progress.OpenedDoor then
-        local longma=findEnemy({"Longma"})
-        if longma then
-            local root=longma:FindFirstChild("HumanoidRootPart")
-            if root then moveTo(root.Position+Vector3.new(0,0,8),"Longma") end
-            attackMob(longma)
-        else
-            statusText="Tushita door open • waiting for Longma"
-            if cfg.AutoHop then serverHop("Longma not found",false) end
-        end
-        return
-    end
-    if inventoryHas("Holy Torch") then
-        equipToolByName("Holy Torch")
-        local torches=progress.Torches or {}
-        for index=1,5 do
-            if not torches[index] then
-                statusText="Lighting Tushita torch "..index.."/5"
-                invoke("TushitaProgress","Torch",index)
-                task.wait(.35)
-            end
-        end
-        return
-    end
-    local indra=findEnemy({"rip_indra True Form"})
-    if indra then
-        statusText="Rip Indra found • getting Holy Torch"
-        touchHolyTorch()
-    else
-        statusText="Waiting for rip_indra True Form"
-        if cfg.AutoHop then serverHop("Rip Indra not found",false) end
-    end
-end
-
-local function findTempleLever()
-    local map=WS:FindFirstChild("Map")
-    local temple=map and (map:FindFirstChild("Temple of Time") or map:FindFirstChild("TempleOfTime"))
-    if temple then
-        return descendants(temple,function(item)
-            return item.Name=="Lever" or item.Name=="LeverPrompt"
-        end)
-    end
-    return nil
-end
-
-local function runLever()
-    local progress=invoke("RaceV4Progress","Check")
-    if progress==1 then
-        statusText="Starting Temple progress"
-        invoke("RaceV4Progress","Begin")
-        return
-    elseif progress==2 then
-        statusText="Teleporting to Temple of Time"
-        invoke("RaceV4Progress","Teleport")
-        task.wait(2)
-    elseif progress==3 then
-        statusText="Continuing Temple progress"
-        invoke("RaceV4Progress","Continue")
-        task.wait(1)
-    end
-    local lever=findTempleLever()
-    if not lever then
-        statusText="Temple lever not loaded"
-        if cfg.AutoHop then serverHop("Temple lever not found",false) end
-        return
-    end
-    local position=objectPosition(lever)
-    if position then moveTo(position+Vector3.new(0,2,0),"Temple lever") end
-    if triggerObject(lever) then
-        statusText="Temple lever pulled"
-        stopFeature("Lever")
-        task.wait(2)
-    else
-        statusText="Temple lever prompt unavailable"
-    end
-end
-
-local runners={Yama=runYama,Tushita=runTushita,Lever=runLever}
-local function startWorker(key)
-    if workers[key] or not runners[key] then return end
-    workers[key]=task.spawn(function()
-        while aliveNow() and cfg[key] do
-            local ok,err=pcall(runners[key])
-            if not ok then
-                statusText=key.." error: "..tostring(err)
-                task.wait(1)
-            else
-                task.wait(.35)
-            end
-            if statusLabel and statusLabel.Parent then
-                statusLabel.Text="Status: "..tostring(statusText)
-            end
-            if jobStatusLabel and jobStatusLabel.Parent then
-                jobStatusLabel.Text="Job: "..key.." • "..tostring(statusText)
-            end
-        end
-        workers[key]=nil
-        if jobStatusLabel and jobStatusLabel.Parent and not (workers.Yama or workers.Tushita or workers.Lever) then
-            jobStatusLabel.Text="Job: idle"
-        end
-    end)
-end
-
-local function stopWorker(key)
-    cfg[key]=false
-    releaseFlight()
-    local thread=workers[key]
-    if thread and type(task.cancel)=="function" then pcall(task.cancel,thread) end
-    workers[key]=nil
-end
-
-local function stopAllAutomation()
-    for _,key in ipairs({"Yama","Tushita","Lever"}) do
-        stopWorker(key)
-    end
-    cfg.AutoHop=false
-    cfg.AutoEventHop=false
-    stopHopMonitor()
-    if jobStatusLabel and jobStatusLabel.Parent then
-        jobStatusLabel.Text="Job: idle • all automation stopped"
-    end
-    setStatus("All automation stopped")
-    if redraw then redraw() end
-end
-
--- Minimal custom UI: no external UI library is required.
--- The first compact UI is kept below as a reference for older configs.  The
--- full UI is appended after it and is the only one executed.
-if false then
-if false then
-local gui=Instance.new("ScreenGui")
-gui.Name="AndepzaiHop"
-gui.ResetOnSpawn=false
-gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
-local parent=game:GetService("CoreGui")
-local parentOk=pcall(function() gui.Parent=parent end)
-if not parentOk or not gui.Parent then
-    gui.Parent=LP:WaitForChild("PlayerGui")
-end
-
-local function make(class,properties,parentObject)
-    local object=Instance.new(class)
-    for key,value in pairs(properties or {}) do object[key]=value end
-    object.Parent=parentObject
-    return object
-end
-
-local function round(object,radius)
-    make("UICorner",{CornerRadius=UDim.new(0,radius or 10)},object)
-end
-
--- Same clean Andepzai "A" mark used by the original hub launcher.  It is
--- drawn with small frames so the hop script does not need to ship a second
--- image file or depend on getcustomasset.
-local function makeAndepzaiLogo(parent,position,size,color)
-    local holder=make("Frame",{BackgroundTransparency=1,BorderSizePixel=0,Position=position,Size=UDim2.fromOffset(size,size)},parent)
-    local scale=size/24
-    local function bar(x,y,w,h,angle)
-        local piece=make("Frame",{BackgroundColor3=color,BorderSizePixel=0,Position=UDim2.fromOffset(x*scale,y*scale),Size=UDim2.fromOffset(w*scale,h*scale),Rotation=angle or 0},holder)
-        round(piece,99)
-        return piece
-    end
-    local function line(x,y,x2,y2,thickness)
-        local dx,dy=x2-x,y2-y
-        local length=math.sqrt(dx*dx+dy*dy)
-        return bar((x+x2-length)/2,(y+y2-(thickness or 2))/2,length,thickness or 2,math.deg(math.atan2(dy,dx)))
-    end
-    line(5,20,12,3,2.6)
-    line(12,3,19,20,2.6)
-    bar(8,14,8,2.4)
-    return holder
-end
-
-local panel=make("Frame",{
-    Name="Main",Size=UDim2.fromOffset(390,430),Position=UDim2.new(.5,-195,.5,-215),
-    BackgroundColor3=Color3.fromRGB(17,19,25),BorderSizePixel=0,
-},gui)
-round(panel,16)
-make("UIStroke",{Color=Color3.fromRGB(65,70,86),Transparency=.25,Thickness=1},panel)
-
-local header=make("Frame",{Size=UDim2.new(1,0,0,62),BackgroundColor3=Color3.fromRGB(26,29,39),BorderSizePixel=0},panel)
-round(header,16)
-make("Frame",{Size=UDim2.new(1,0,0,18),Position=UDim2.new(0,0,1,-18),BackgroundColor3=Color3.fromRGB(26,29,39),BorderSizePixel=0},header)
-local icon=make("TextLabel",{Text="⚔",Font=Enum.Font.GothamBold,TextSize=28,TextColor3=Color3.fromRGB(255,170,60),BackgroundTransparency=1,Size=UDim2.fromOffset(48,48),Position=UDim2.fromOffset(10,7)},header)
-local title=make("TextLabel",{Text="Andepzai Hop",Font=Enum.Font.GothamBold,TextSize=18,TextColor3=Color3.fromRGB(245,247,252),BackgroundTransparency=1,Position=UDim2.fromOffset(58,8),Size=UDim2.new(1,-110,0,25),TextXAlignment=Enum.TextXAlignment.Left},header)
-local subtitle=make("TextLabel",{Text="Yama • Tushita • Temple Lever",Font=Enum.Font.Gotham,TextSize=11,TextColor3=Color3.fromRGB(155,160,175),BackgroundTransparency=1,Position=UDim2.fromOffset(60,34),Size=UDim2.new(1,-120,0,18),TextXAlignment=Enum.TextXAlignment.Left},header)
-local close=make("TextButton",{Text="×",Font=Enum.Font.GothamBold,TextSize=24,TextColor3=Color3.fromRGB(220,225,235),BackgroundTransparency=1,Size=UDim2.fromOffset(42,42),Position=UDim2.new(1,-48,0,8),AutoButtonColor=false},header)
-
-statusLabel=make("TextLabel",{Text="Status: Ready",Font=Enum.Font.GothamMedium,TextSize=12,TextColor3=Color3.fromRGB(180,190,205),BackgroundColor3=Color3.fromRGB(30,33,43),Position=UDim2.fromOffset(14,72),Size=UDim2.new(1,-28,0,34),TextXAlignment=Enum.TextXAlignment.Left},panel)
-round(statusLabel,9)
-make("UIPadding",{PaddingLeft=UDim.new(0,12),PaddingRight=UDim.new(0,8)},statusLabel)
-
-local function setStatus(text)
-    statusText=tostring(text or "")
-    if statusLabel and statusLabel.Parent then statusLabel.Text="Status: "..statusText end
-end
-
-local function redraw()
-    for key,control in pairs(controls) do
-        local on=cfg[key]==true
-        control.Button.Text=on and "ON" or "OFF"
-        control.Button.BackgroundColor3=on and Color3.fromRGB(38,157,105) or Color3.fromRGB(54,59,72)
-    end
-end
-
-local rowY=116
-local function addToggle(key,label,description)
-    local row=make("Frame",{Size=UDim2.new(1,-28,0,52),Position=UDim2.fromOffset(14,rowY),BackgroundColor3=Color3.fromRGB(25,28,37),BorderSizePixel=0},panel)
-    round(row,10)
-    local labelObject=make("TextLabel",{Text=label,Font=Enum.Font.GothamMedium,TextSize=13,TextColor3=Color3.fromRGB(239,242,248),BackgroundTransparency=1,Position=UDim2.fromOffset(12,5),Size=UDim2.new(1,-105,0,20),TextXAlignment=Enum.TextXAlignment.Left},row)
-    make("TextLabel",{Text=description,Font=Enum.Font.Gotham,TextSize=10,TextColor3=Color3.fromRGB(145,151,166),BackgroundTransparency=1,Position=UDim2.fromOffset(12,27),Size=UDim2.new(1,-105,0,18),TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd},row)
-    local button=make("TextButton",{Text="OFF",Font=Enum.Font.GothamBold,TextSize=11,TextColor3=Color3.fromRGB(245,248,252),BackgroundColor3=Color3.fromRGB(54,59,72),BorderSizePixel=0,Position=UDim2.new(1,-79,.5,-15),Size=UDim2.fromOffset(64,30),AutoButtonColor=false},row)
-    round(button,9)
-    controls[key]={Button=button}
-    button.Activated:Connect(function()
-        local value=not cfg[key]
-        if value and (key=="Yama" or key=="Tushita" or key=="Lever") then
-            for _,other in ipairs({"Yama","Tushita","Lever"}) do
-                if other~=key then stopWorker(other) end
-            end
-        end
-        cfg[key]=value
-        if value then startWorker(key) else stopWorker(key) end
-        redraw()
-    end)
-    rowY=rowY+59
-end
-
-addToggle("Yama","Auto Get Yama","Farm Elite Hunters 0/30, then pull Sealed Katana")
-addToggle("Tushita","Auto Get Tushita","Holy Torch, five torches and Longma")
-addToggle("Lever","Auto Pull Lever [V4]","Temple of Time lever when the door is ready")
-addToggle("AutoHop","Auto Hop when waiting","Change server if target NPC or lever is missing")
-
-local hopButton=make("TextButton",{Text="HOP SERVER NOW",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=Color3.fromRGB(250,250,255),BackgroundColor3=Color3.fromRGB(81,75,160),BorderSizePixel=0,Position=UDim2.fromOffset(14,rowY+5),Size=UDim2.new(1,-28,0,38),AutoButtonColor=false},panel)
-round(hopButton,10)
-hopButton.Activated:Connect(function() serverHop("manual",true) end)
-local hint=make("TextLabel",{Text="Use one Yama/Tushita/Lever job at a time. Auto Hop is off by default.",Font=Enum.Font.Gotham,TextSize=10,TextColor3=Color3.fromRGB(145,151,166),BackgroundTransparency=1,Position=UDim2.fromOffset(14,rowY+48),Size=UDim2.new(1,-28,0,20),TextXAlignment=Enum.TextXAlignment.Center},panel)
-
-local dragging=false
-local dragStart,frameStart
-header.InputBegan:Connect(function(input)
-    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
-        dragging=true;dragStart=input.Position;frameStart=panel.Position
-    end
-end)
-header.InputEnded:Connect(function(input)
-    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then dragging=false end
-end)
-UIS.InputChanged:Connect(function(input)
-    if dragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
-        local delta=input.Position-dragStart
-        panel.Position=UDim2.new(frameStart.X.Scale,frameStart.X.Offset+delta.X,frameStart.Y.Scale,frameStart.Y.Offset+delta.Y)
-    end
-end)
-
-local function destroy()
-    if not alive then return end
-    alive=false
-    for key in pairs(cfg) do cfg[key]=false end
-    for key,thread in pairs(workers) do
-        if type(task.cancel)=="function" then pcall(task.cancel,thread) end
-        workers[key]=nil
-    end
-    if gui then pcall(gui.Destroy,gui) end
-    if genv.__ADZ_HOP_DESTROY==destroy then genv.__ADZ_HOP_DESTROY=nil end
-end
-
-close.Activated:Connect(destroy)
-genv.__ADZ_HOP_DESTROY=destroy
-genv.__ADZ_HOP_CONFIG=cfg
-redraw()
-setStatus("Ready • enable a job")
-
-end
-
--- Full server-hop interface.  It uses the same small custom UI style, but
--- adds a public-server browser, filters, visited-server memory, rejoin,
--- QuantumOnyx event feeds and an independent event-hop monitor.
-local function formatAge(seconds)
-    seconds=math.max(0,math.floor(tonumber(seconds) or 0))
-    if seconds<60 then return seconds.."s" end
-    if seconds<3600 then return math.floor(seconds/60).."m" end
-    return math.floor(seconds/3600).."h"
-end
-
-local function manualRefresh()
-    task.spawn(function() refreshServers("manual",true,false) end)
-end
-
-local function manualHopSelected()
-    task.spawn(function()
-        if not hopState.Selected then
-            local found=refreshServers("select",true,false)
-            if not found then return end
-            hopState.Selected=hopState.Servers[1]
-        end
-        teleportToServer(hopState.Selected,"selected",true)
-    end)
-end
-
-local function manualRandomHop()
-    task.spawn(function()
-        local found=refreshServers("random",true,false)
-        if not found then return end
-        local index=math.random(1,#hopState.Servers)
-        hopState.Selected=hopState.Servers[index]
-        if renderServerList then renderServerList() end
-        teleportToServer(hopState.Selected,"random",true)
-    end)
-end
-
-local function manualEventHop()
-    task.spawn(function()
-        if cfg.EventTarget=="Any Event" then
-            setStatus("Select one event before using Event Hop")
-            return
-        end
-        local oldSource=cfg.HopSource
-        cfg.HopSource="Quantum Events"
-        local found=refreshServers("event: "..cfg.EventTarget,true,false)
-        if found then
-            hopState.Selected=hopState.Servers[1]
-            if renderServerList then renderServerList() end
-            teleportToServer(hopState.Selected,cfg.EventTarget,true)
-        end
-        cfg.HopSource=oldSource
-    end)
-end
-
-local function invalidateServerList()
-    hopState.Servers={}
-    hopState.Selected=nil
-    hopState.LastRefresh=0
-    if renderServerList then renderServerList() end
-end
-
-local function chooseEventTab(label,refresh)
-    if not eventByLabel[label] then return end
-    activeEventTab=label
-    cfg.EventTarget=label
-    cfg.HopSource="Quantum Events"
-    hopState.CurrentTarget=label
-    invalidateServerList()
-    if renderEventTabs then renderEventTabs() end
-    if redraw then redraw() end
-    if refresh then
-        task.spawn(function() refreshServers("tab: "..label,true,false) end)
-    end
-end
-
-local function resetNewServers()
-    chooseEventTab(activeEventTab,false)
-    genv.__ADZ_HOP_VISITED={}
-    table.clear(feedCache)
-    invalidateServerList()
-    setStatus("Reset • loading new "..activeEventTab.." servers")
-    task.spawn(function() refreshServers("reset / new",true,false) end)
-end
-
-local function resetHopFilters()
-    cfg.HopSource="Auto"
-    cfg.EventTarget="Any Event"
-    cfg.SortMode="Lowest Players"
-    cfg.FeedMaxAge=600
-    cfg.AutoInterval=30
-    cfg.RefreshPages=3
-    cfg.AvoidVisited=true
-    cfg.MinPlayers=0
-    cfg.MaxPlayers=12
-    activeEventTab="Rip Indra"
-    invalidateServerList()
-    if renderEventTabs then renderEventTabs() end
-    if redraw then redraw() end
-    setStatus("Filters reset to default")
-end
-
-local gui=Instance.new("ScreenGui")
-gui.Name="AndepzaiHopFull"
-gui.ResetOnSpawn=false
-gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
-local coreGui=game:GetService("CoreGui")
-local attached=pcall(function() gui.Parent=coreGui end)
-if not attached or not gui.Parent then gui.Parent=LP:WaitForChild("PlayerGui") end
-
-local function make(class,properties,parentObject)
-    local object=Instance.new(class)
-    for key,value in pairs(properties or {}) do object[key]=value end
-    object.Parent=parentObject
-    return object
-end
-
-local function round(object,radius)
-    make("UICorner",{CornerRadius=UDim.new(0,radius or 10)},object)
-end
-
--- Same clean Andepzai "A" mark used by the original hub launcher.  It is
--- drawn with small frames so the hop script does not need a second image file
--- or depend on getcustomasset.
-local function makeAndepzaiLogo(parent,position,size,color)
-    local holder=make("Frame",{BackgroundTransparency=1,BorderSizePixel=0,Position=position,Size=UDim2.fromOffset(size,size)},parent)
-    local scale=size/24
-    local function bar(x,y,w,h,angle)
-        local piece=make("Frame",{BackgroundColor3=color,BorderSizePixel=0,Position=UDim2.fromOffset(x*scale,y*scale),Size=UDim2.fromOffset(w*scale,h*scale),Rotation=angle or 0},holder)
-        round(piece,99)
-        return piece
-    end
-    local function line(x,y,x2,y2,thickness)
-        local dx,dy=x2-x,y2-y
-        local length=math.sqrt(dx*dx+dy*dy)
-        return bar((x+x2-length)/2,(y+y2-(thickness or 2))/2,length,thickness or 2,math.deg(math.atan2(dy,dx)))
-    end
-    line(5,20,12,3,2.6)
-    line(12,3,19,20,2.6)
-    bar(8,14,8,2.4)
-    return holder
-end
-
-local uiConnections={}
-local function connect(signal,callback)
-    local connection=signal:Connect(callback)
-    uiConnections[#uiConnections+1]=connection
-    return connection
-end
-
-local panel=make("Frame",{
-    Name="Main",Size=UDim2.fromOffset(520,650),Position=UDim2.new(.5,-260,.5,-325),
-    BackgroundColor3=Color3.fromRGB(16,18,24),BorderSizePixel=0,
-},gui)
-round(panel,16)
-make("UIStroke",{Color=Color3.fromRGB(83,88,108),Transparency=.2,Thickness=1},panel)
-
-local header=make("Frame",{Size=UDim2.new(1,0,0,62),BackgroundColor3=Color3.fromRGB(27,30,41),BorderSizePixel=0},panel)
-round(header,16)
-make("Frame",{Size=UDim2.new(1,0,0,18),Position=UDim2.new(0,0,1,-18),BackgroundColor3=Color3.fromRGB(27,30,41),BorderSizePixel=0},header)
-makeAndepzaiLogo(header,UDim2.fromOffset(14,13),36,Color3.fromRGB(255,174,63))
-make("TextLabel",{Text="Andepzai Hop",Font=Enum.Font.GothamBold,TextSize=18,TextColor3=Color3.fromRGB(245,247,252),BackgroundTransparency=1,Position=UDim2.fromOffset(58,8),Size=UDim2.new(1,-125,0,25),TextXAlignment=Enum.TextXAlignment.Left},header)
-make("TextLabel",{Text="FULL SERVER BROWSER  •  EVENT FEED  •  AUTO HOP",Font=Enum.Font.GothamMedium,TextSize=9,TextColor3=Color3.fromRGB(155,160,178),BackgroundTransparency=1,Position=UDim2.fromOffset(60,35),Size=UDim2.new(1,-120,0,16),TextXAlignment=Enum.TextXAlignment.Left},header)
-local close=make("TextButton",{Text="×",Font=Enum.Font.GothamBold,TextSize=24,TextColor3=Color3.fromRGB(224,228,238),BackgroundTransparency=1,Size=UDim2.fromOffset(42,42),Position=UDim2.new(1,-48,0,8),AutoButtonColor=false},header)
-
-statusLabel=make("TextLabel",{Text="Status: Ready",Font=Enum.Font.GothamMedium,TextSize=12,TextColor3=Color3.fromRGB(187,195,211),BackgroundColor3=Color3.fromRGB(29,32,43),Position=UDim2.fromOffset(14,72),Size=UDim2.new(1,-28,0,32),TextXAlignment=Enum.TextXAlignment.Left},panel)
-round(statusLabel,9)
-make("UIPadding",{PaddingLeft=UDim.new(0,12),PaddingRight=UDim.new(0,8)},statusLabel)
-
-currentServerLabel=make("TextLabel",{Text="Server: loading...",Font=Enum.Font.Gotham,TextSize=10,TextColor3=Color3.fromRGB(143,150,168),BackgroundTransparency=1,Position=UDim2.fromOffset(16,108),Size=UDim2.new(1,-32,0,20),TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd},panel)
-
-eventTabBar=make("ScrollingFrame",{
-    Name="EventTabs",Position=UDim2.fromOffset(14,132),Size=UDim2.new(1,-28,0,31),
-    BackgroundColor3=Color3.fromRGB(22,25,34),BorderSizePixel=0,CanvasSize=UDim2.fromOffset(0,0),
-    AutomaticCanvasSize=Enum.AutomaticSize.X,ScrollingDirection=Enum.ScrollingDirection.X,
-    ScrollBarThickness=3,ScrollBarImageColor3=Color3.fromRGB(91,98,120),
-},panel)
-round(eventTabBar,8)
-make("UIPadding",{PaddingLeft=UDim.new(0,4),PaddingRight=UDim.new(0,4),PaddingTop=UDim.new(0,3),PaddingBottom=UDim.new(0,3)},eventTabBar)
-make("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,4),SortOrder=Enum.SortOrder.LayoutOrder},eventTabBar)
-renderEventTabs=function()
-    if not eventTabBar or not eventTabBar.Parent then return end
-    for _,child in ipairs(eventTabBar:GetChildren()) do
-        if child:IsA("TextButton") then child:Destroy() end
-    end
-    table.clear(eventTabButtons)
-    for index,definition in ipairs(EVENT_DEFS) do
-        local selected=activeEventTab==definition.Label
-        local width=math.max(74,#definition.Label*5+18)
-        local button=make("TextButton",{
-            Text=definition.Label,Font=Enum.Font.GothamBold,TextSize=9,
-            TextColor3=selected and Color3.fromRGB(255,205,111) or Color3.fromRGB(198,205,220),
-            BackgroundColor3=selected and Color3.fromRGB(65,57,52) or Color3.fromRGB(39,43,56),
-            BorderSizePixel=0,AutoButtonColor=false,Size=UDim2.fromOffset(width,25),LayoutOrder=index,
-            TextTruncate=Enum.TextTruncate.AtEnd,
-        },eventTabBar)
-        round(button,6)
-        eventTabButtons[definition.Label]=button
-        connect(button.Activated,function() chooseEventTab(definition.Label,true) end)
-    end
-end
-
-local content=make("ScrollingFrame",{
-    Name="Content",Position=UDim2.fromOffset(14,171),Size=UDim2.new(1,-28,1,-185),
-    BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.new(0,0,0,0),
-    AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=5,ScrollBarImageColor3=Color3.fromRGB(88,94,116),
-},panel)
-local contentLayout=make("UIListLayout",{Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder},content)
-
-local sectionOrder=0
-local function addSection(name,description)
-    sectionOrder=sectionOrder+1
-    local frame=make("Frame",{Size=UDim2.new(1,-8,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundColor3=Color3.fromRGB(23,26,35),BorderSizePixel=0,LayoutOrder=sectionOrder},content)
-    round(frame,11)
-    make("UIPadding",{PaddingTop=UDim.new(0,9),PaddingBottom=UDim.new(0,9),PaddingLeft=UDim.new(0,9),PaddingRight=UDim.new(0,9)},frame)
-    make("UIListLayout",{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder},frame)
-    make("TextLabel",{Text=name,Font=Enum.Font.GothamBold,TextSize=13,TextColor3=Color3.fromRGB(241,244,250),BackgroundTransparency=1,Size=UDim2.new(1,0,0,20),TextXAlignment=Enum.TextXAlignment.Left,LayoutOrder=1},frame)
-    if description and description~="" then
-        make("TextLabel",{Text=description,Font=Enum.Font.Gotham,TextSize=10,TextColor3=Color3.fromRGB(144,151,168),BackgroundTransparency=1,Size=UDim2.new(1,0,0,17),TextXAlignment=Enum.TextXAlignment.Left,TextWrapped=true,LayoutOrder=2},frame)
-    end
-    return frame
-end
-
-local function addActionRow(parent,items)
-    local row=make("Frame",{BackgroundTransparency=1,Size=UDim2.new(1,0,0,34),LayoutOrder=100+sectionOrder},parent)
-    local gap=6
-    local width=(1-(#items-1)*gap/330)/#items
-    for index,item in ipairs(items) do
-        local button=make("TextButton",{
-            Text=item[1],Font=Enum.Font.GothamBold,TextSize=10,TextColor3=Color3.fromRGB(246,248,253),
-            BackgroundColor3=item[3] or Color3.fromRGB(67,73,94),BorderSizePixel=0,AutoButtonColor=false,
-            Position=UDim2.new((index-1)/#items,((index-1)*gap)-((index-1)*gap/#items),0,0),
-            Size=UDim2.new(1/#items,-gap+gap/#items,1,0),
-        },row)
-        round(button,8)
-        connect(button.Activated,item[2])
-    end
-    return row
-end
-
-local function addInfo(parent,text)
-    return make("TextLabel",{Text=text,Font=Enum.Font.Gotham,TextSize=10,TextColor3=Color3.fromRGB(151,158,176),BackgroundColor3=Color3.fromRGB(29,32,43),BorderSizePixel=0,Size=UDim2.new(1,0,0,30),TextXAlignment=Enum.TextXAlignment.Left,TextWrapped=true,LayoutOrder=50},parent)
-end
-
-redraw=function()
-    for key,control in pairs(controls) do
-        if control.Kind=="Toggle" and control.Button and control.Button.Parent then
-            local on=cfg[key]==true
-            control.Button.Text=on and "ON" or "OFF"
-            control.Button.BackgroundColor3=on and Color3.fromRGB(39,158,105) or Color3.fromRGB(55,61,77)
-        elseif control.Kind=="Cycle" and control.Button and control.Button.Parent then
-            local value=cfg[key]
-            local shown=control.Formatter and control.Formatter(value) or tostring(value)
-            control.Button.Text=control.Prefix..shown
-        elseif control.Kind=="Stepper" and control.ValueLabel and control.ValueLabel.Parent then
-            control.ValueLabel.Text=tostring(cfg[key])
-        end
-    end
-end
-
-local function addToggle(parent,key,label,description)
-    local row=make("Frame",{BackgroundColor3=Color3.fromRGB(29,32,43),BorderSizePixel=0,Size=UDim2.new(1,0,0,48),LayoutOrder=10},parent)
-    round(row,8)
-    make("TextLabel",{Text=label,Font=Enum.Font.GothamMedium,TextSize=12,TextColor3=Color3.fromRGB(239,242,248),BackgroundTransparency=1,Position=UDim2.fromOffset(10,4),Size=UDim2.new(1,-100,0,19),TextXAlignment=Enum.TextXAlignment.Left},row)
-    make("TextLabel",{Text=description,Font=Enum.Font.Gotham,TextSize=9,TextColor3=Color3.fromRGB(145,151,167),BackgroundTransparency=1,Position=UDim2.fromOffset(10,25),Size=UDim2.new(1,-100,0,16),TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd},row)
-    local button=make("TextButton",{Text="OFF",Font=Enum.Font.GothamBold,TextSize=10,TextColor3=Color3.fromRGB(247,250,254),BackgroundColor3=Color3.fromRGB(55,61,77),BorderSizePixel=0,Position=UDim2.new(1,-72,.5,-14),Size=UDim2.fromOffset(58,28),AutoButtonColor=false},row)
-    round(button,8)
-    controls[key]={Kind="Toggle",Button=button}
-    connect(button.Activated,function()
-        local value=not cfg[key]
-        if value and (key=="Yama" or key=="Tushita" or key=="Lever") then
-            for _,other in ipairs({"Yama","Tushita","Lever"}) do
-                if other~=key then stopWorker(other) end
-            end
-        end
-        cfg[key]=value
-        if key=="AutoEventHop" then startHopMonitor() end
-        if key=="Yama" or key=="Tushita" or key=="Lever" then
-            if value then startWorker(key) else stopWorker(key) end
-        end
-        if key=="AvoidVisited" then invalidateServerList() end
-        redraw()
-    end)
-end
-
-local function addCycle(parent,key,label,values,formatter)
-    local row=make("Frame",{BackgroundColor3=Color3.fromRGB(29,32,43),BorderSizePixel=0,Size=UDim2.new(1,0,0,42),LayoutOrder=20},parent)
-    round(row,8)
-    make("TextLabel",{Text=label,Font=Enum.Font.GothamMedium,TextSize=11,TextColor3=Color3.fromRGB(239,242,248),BackgroundTransparency=1,Position=UDim2.fromOffset(10,0),Size=UDim2.new(.45,0,1,0),TextXAlignment=Enum.TextXAlignment.Left},row)
-    local button=make("TextButton",{Text="",Font=Enum.Font.GothamBold,TextSize=10,TextColor3=Color3.fromRGB(235,239,248),BackgroundColor3=Color3.fromRGB(57,64,83),BorderSizePixel=0,Position=UDim2.new(.46,0,0,6),Size=UDim2.new(.54,-10,0,30),AutoButtonColor=false},row)
-    round(button,8)
-    controls[key]={Kind="Cycle",Button=button,Prefix=label..": ",Values=values,Formatter=formatter}
-    local function setValue(value)
-        cfg[key]=value
-        if key=="EventTarget" then
-            hopState.CurrentTarget=value
-            if eventByLabel[value] then
-                activeEventTab=value
-                cfg.HopSource="Quantum Events"
-                if renderEventTabs then renderEventTabs() end
-            end
-        end
-        invalidateServerList()
-        redraw()
-    end
-    connect(button.Activated,function()
-        local current=cfg[key]
-        local index=1
-        for i,value in ipairs(values) do if tostring(value)==tostring(current) then index=i;break end end
-        index=index%#values+1
-        setValue(values[index])
-    end)
-    return controls[key]
-end
-
-local function addStepper(parent,key,label,minValue,maxValue,step)
-    local row=make("Frame",{BackgroundColor3=Color3.fromRGB(29,32,43),BorderSizePixel=0,Size=UDim2.new(1,0,0,42),LayoutOrder=21},parent)
-    round(row,8)
-    make("TextLabel",{Text=label,Font=Enum.Font.GothamMedium,TextSize=11,TextColor3=Color3.fromRGB(239,242,248),BackgroundTransparency=1,Position=UDim2.fromOffset(10,0),Size=UDim2.new(.45,0,1,0),TextXAlignment=Enum.TextXAlignment.Left},row)
-    local minus=make("TextButton",{Text="−",Font=Enum.Font.GothamBold,TextSize=16,TextColor3=Color3.fromRGB(238,242,249),BackgroundColor3=Color3.fromRGB(57,64,83),BorderSizePixel=0,Position=UDim2.new(.48,0,0,6),Size=UDim2.fromOffset(30,30),AutoButtonColor=false},row)
-    local valueLabel=make("TextLabel",{Text=tostring(cfg[key]),Font=Enum.Font.GothamBold,TextSize=11,TextColor3=Color3.fromRGB(246,248,253),BackgroundTransparency=1,Position=UDim2.new(.48,36,0,0),Size=UDim2.new(.24,0,1,0),TextXAlignment=Enum.TextXAlignment.Center},row)
-    local plus=make("TextButton",{Text="+",Font=Enum.Font.GothamBold,TextSize=16,TextColor3=Color3.fromRGB(238,242,249),BackgroundColor3=Color3.fromRGB(57,64,83),BorderSizePixel=0,Position=UDim2.new(1,-40,0,6),Size=UDim2.fromOffset(30,30),AutoButtonColor=false},row)
-    round(minus,8);round(plus,8)
-    controls[key]={Kind="Stepper",ValueLabel=valueLabel}
-    local function change(amount)
-        cfg[key]=math.clamp((tonumber(cfg[key]) or minValue)+amount,minValue,maxValue)
-        if key=="MinPlayers" then cfg.MaxPlayers=math.max(cfg.MaxPlayers,cfg.MinPlayers) end
-        if key=="MaxPlayers" then cfg.MinPlayers=math.min(cfg.MinPlayers,cfg.MaxPlayers) end
-        invalidateServerList()
-        redraw()
-    end
-    connect(minus.Activated,function() change(-step) end)
-    connect(plus.Activated,function() change(step) end)
-end
-
-local jobs=addSection("Automation jobs","The original Yama, Tushita and Temple helpers remain independent from hopping.")
-addToggle(jobs,"Yama","Auto Get Yama","Elite Hunters 0/30, then pull Sealed Katana")
-addToggle(jobs,"Tushita","Auto Get Tushita","Holy Torch, five torches and Longma")
-addToggle(jobs,"Lever","Auto Pull Lever [V4]","Temple of Time lever when the door is ready")
-addToggle(jobs,"AutoHop","Auto Hop when waiting","Hop when the selected job cannot find its target")
-addToggle(jobs,"AutoEventHop","Auto Hop to event feed","Poll one QuantumOnyx event and hop to its newest server")
-
-local sourceSection=addSection("Hop source and filters","Cycle a control to change it.  Public servers are fetched with pagination; event servers are filtered by age and player count.")
-sourceControl=addCycle(sourceSection,"HopSource","Source",{"Auto","Public Servers","Quantum Events"})
-eventControl=addCycle(sourceSection,"EventTarget","Target",(function()
-    local values={"Any Event"}
-    for _,definition in ipairs(EVENT_DEFS) do values[#values+1]=definition.Label end
-    return values
-end)())
-sortControl=addCycle(sourceSection,"SortMode","Sort",{"Lowest Players","Newest Event","Random"})
-addCycle(sourceSection,"FeedMaxAge","Feed age",{60,300,600,900,1800},function(value) return formatAge(value) end)
-addCycle(sourceSection,"AutoInterval","Auto interval",{15,30,60,120},function(value) return tostring(value).."s" end)
-addCycle(sourceSection,"RefreshPages","Public pages",{1,3,5,10},function(value) return tostring(value).." page(s)" end)
-addToggle(sourceSection,"AvoidVisited","Avoid visited servers","Keep a short JobId history and skip those servers")
-addStepper(sourceSection,"MinPlayers","Minimum players",0,11,1)
-addStepper(sourceSection,"MaxPlayers","Maximum players",1,12,1)
-
-local actionSection=addSection("Hop controls","Choose a tab, press Reset for new servers, or click any server row to join it immediately.")
-addActionRow(actionSection,{
-    {"RESET • SERVER NEW",resetNewServers,Color3.fromRGB(67,91,139)},
-    {"HOP SELECTED",manualHopSelected,Color3.fromRGB(78,75,151)},
-    {"RANDOM HOP",manualRandomHop,Color3.fromRGB(117,73,130)},
-})
-addActionRow(actionSection,{
-    {"EVENT HOP",manualEventHop,Color3.fromRGB(46,126,111)},
-    {"REJOIN",rejoinCurrent,Color3.fromRGB(92,87,106)},
-    {"CLEAR VISITED",function()
-        genv.__ADZ_HOP_VISITED={}
-        table.clear(feedCache)
-        setStatus("Visited server history cleared")
-        if renderServerList then renderServerList() end
-    end,Color3.fromRGB(111,76,83)},
-})
-
-local listSection=addSection("Server browser","Click a server row and it will automatically teleport you into that server.")
-serverListStatus=make("TextLabel",{Text="No list loaded",Font=Enum.Font.Gotham,TextSize=10,TextColor3=Color3.fromRGB(150,157,174),BackgroundTransparency=1,Size=UDim2.new(1,0,0,18),TextXAlignment=Enum.TextXAlignment.Left,LayoutOrder=1},listSection)
-serverListFrame=make("ScrollingFrame",{Name="Servers",BackgroundColor3=Color3.fromRGB(18,21,29),BorderSizePixel=0,Size=UDim2.new(1,0,0,184),CanvasSize=UDim2.new(0,0,0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=4,ScrollBarImageColor3=Color3.fromRGB(88,94,116),LayoutOrder=2},listSection)
-round(serverListFrame,8)
-make("UIPadding",{PaddingTop=UDim.new(0,5),PaddingBottom=UDim.new(0,5),PaddingLeft=UDim.new(0,5),PaddingRight=UDim.new(0,5)},serverListFrame)
-make("UIListLayout",{Padding=UDim.new(0,5),SortOrder=Enum.SortOrder.LayoutOrder},serverListFrame)
-
-renderServerList=function()
-    if not serverListFrame or not serverListFrame.Parent then return end
-    for _,child in ipairs(serverListFrame:GetChildren()) do
-        if child:IsA("TextButton") then child:Destroy() end
-    end
-    local list=hopState.Servers or {}
-    if serverListStatus and serverListStatus.Parent then
-        serverListStatus.Text=(#list>0 and (#list.." server(s) • ") or "No server • ")..(hopState.LastError or "ready")
-    end
-    for index,server in ipairs(list) do
-        if index>40 then break end
-        local selected=hopState.Selected and hopState.Selected.Id==server.Id
-        local detail=server.Event and (" • "..server.Event.." "..formatAge(server.Age)) or " • public"
-        local text=string.format("%02d  %d/%d  %s%s",index,server.Players,server.MaxPlayers,selected and "✓ " or "",detail)
-        local row=make("TextButton",{Text=text,Font=Enum.Font.GothamMedium,TextSize=10,TextColor3=selected and Color3.fromRGB(255,206,110) or Color3.fromRGB(221,226,238),BackgroundColor3=selected and Color3.fromRGB(49,52,70) or Color3.fromRGB(28,32,42),BorderSizePixel=0,Size=UDim2.new(1,-10,0,29),AutoButtonColor=false,TextXAlignment=Enum.TextXAlignment.Left,LayoutOrder=index},serverListFrame)
-        round(row,7)
-        make("UIPadding",{PaddingLeft=UDim.new(0,9),PaddingRight=UDim.new(0,5)},row)
-        connect(row.Activated,function()
-            hopState.Selected=server
-            setStatus("Joining "..server.Players.." players"..(server.Event and (" • "..server.Event) or ""))
-            renderServerList()
-            task.spawn(function()
-                teleportToServer(server,"clicked server",true)
-            end)
-        end)
-    end
-end
-
-local feedSection=addSection("QuantumOnyx feed","Uses the 13 endpoints supplied by you.  It never joins a stale or full entry and falls back to Roblox public servers in Auto mode.")
-local feedInfo=addInfo(feedSection,"Feed check: not run")
-addActionRow(feedSection,{
-    {"CHECK ALL FEEDS",function()
-        task.spawn(function()
-            setStatus("Checking QuantumOnyx feeds")
-            local parts={}
-            table.clear(feedCache)
-            for _,definition in ipairs(EVENT_DEFS) do
-                local list,err=fetchQuantum(definition,false)
-                parts[#parts+1]=definition.Label.." "..#list
-                if err and err~="No fresh server in feed" then parts[#parts]=parts[#parts].." !" end
-            end
-            local summary=table.concat(parts,"  •  ")
-            feedInfo.Text=summary
-            setStatus("Feed check complete")
-        end)
-    end,Color3.fromRGB(42,123,106)},
-    {"HOP EVENT",manualEventHop,Color3.fromRGB(78,75,151)},
-})
-
-local sessionSection=addSection("Session and cleanup","Useful actions for the current Roblox server.")
-local sessionInfo=addInfo(sessionSection,"JobId: "..string.sub(tostring(game.JobId),1,18).."...")
-addActionRow(sessionSection,{
-    {"COPY JOB ID",function()
-        local setter=genv.setclipboard or setclipboard
-        if type(setter)=="function" then pcall(setter,game.JobId);setStatus("JobId copied") else setStatus("Clipboard unavailable") end
-    end,Color3.fromRGB(65,83,117)},
-    {"COPY SERVER LIST",function()
-        local setter=genv.setclipboard or setclipboard
-        if type(setter)=="function" then
-            local lines={}
-            for _,server in ipairs(hopState.Servers or {}) do lines[#lines+1]=server.Id end
-            pcall(setter,table.concat(lines,"\n"));setStatus(#lines.." JobId(s) copied")
-        else setStatus("Clipboard unavailable") end
-    end,Color3.fromRGB(65,83,117)},
-})
-addActionRow(sessionSection,{
-    {"DESTROY HUB",function()
-        if type(genv.__ADZ_HOP_DESTROY)=="function" then genv.__ADZ_HOP_DESTROY() end
-    end,Color3.fromRGB(111,67,78)},
-})
-
-local dragging=false
-local dragStart,frameStart
-connect(header.InputBegan,function(input)
-    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
-        dragging=true;dragStart=input.Position;frameStart=panel.Position
-    end
-end)
-connect(header.InputEnded,function(input)
-    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then dragging=false end
-end)
-connect(UIS.InputChanged,function(input)
-    if dragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
-        local delta=input.Position-dragStart
-        panel.Position=UDim2.new(frameStart.X.Scale,frameStart.X.Offset+delta.X,frameStart.Y.Scale,frameStart.Y.Offset+delta.Y)
-    end
-end)
-
-local function updateCurrentServer()
-    if not currentServerLabel or not currentServerLabel.Parent then return end
-    local count=#Players:GetPlayers()
-    local maximum=tonumber(Players.MaxPlayers) or 12
-    currentServerLabel.Text=string.format("Server: %d/%d players  •  JobId %s  •  visited %d",count,maximum,string.sub(tostring(game.JobId),1,8),#(genv.__ADZ_HOP_VISITED or {}))
-end
-
-local function destroyFull()
-    if not alive then return end
-    alive=false
-    for key in pairs(cfg) do cfg[key]=false end
-    for key,thread in pairs(workers) do
-        if type(task.cancel)=="function" then pcall(task.cancel,thread) end
-        workers[key]=nil
-    end
-    if hopState.Monitor and type(task.cancel)=="function" then pcall(task.cancel,hopState.Monitor) end
-    hopState.Monitor=nil
-    for _,connection in ipairs(uiConnections) do pcall(connection.Disconnect,connection) end
-    table.clear(uiConnections)
-    if gui then pcall(gui.Destroy,gui) end
-    if genv.__ADZ_HOP_DESTROY==destroyFull then genv.__ADZ_HOP_DESTROY=nil end
-end
-
-connect(close.Activated,destroyFull)
-genv.__ADZ_HOP_DESTROY=destroyFull
-genv.__ADZ_HOP_CONFIG=cfg
-redraw()
-renderEventTabs()
-renderServerList()
-updateCurrentServer()
-startHopMonitor()
-task.spawn(function()
-    while aliveNow() do
-        updateCurrentServer()
-        task.wait(2)
-    end
-end)
-setStatus("Ready • refresh a server list")
-
-end
-
-if false then
--- Khanhly-style presentation layer.  The hop logic above stays unchanged;
--- this block only reorganizes the controls into the rounded window, icon
--- header and bottom tab layout requested for the new interface.
-local gui=Instance.new("ScreenGui")
-gui.Name="AndepzaiHopKhanhly"
-gui.ResetOnSpawn=false
-gui.IgnoreGuiInset=true
-gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
-local coreGui=game:GetService("CoreGui")
-local attached=pcall(function() gui.Parent=coreGui end)
-if not attached or not gui.Parent then gui.Parent=LP:WaitForChild("PlayerGui") end
-
-local rgb=Color3.fromRGB
-local C={
-    base=rgb(15,15,18),card=rgb(25,25,30),track=rgb(38,38,45),pill=rgb(52,52,60),
-    accent=rgb(226,196,140),cream=rgb(244,228,192),white=rgb(244,244,247),
-    muted=rgb(150,152,165),line=rgb(66,67,78),green=rgb(96,205,157),red=rgb(240,112,116),
-    black=rgb(10,10,13),blue=rgb(74,100,156),purple=rgb(100,77,151),teal=rgb(53,133,116),
-}
-
-local function make(class,properties,parentObject)
-    local object=Instance.new(class)
-    for key,value in pairs(properties or {}) do object[key]=value end
-    if parentObject then object.Parent=parentObject end
-    return object
-end
-
-local function round(object,radius)
-    return make("UICorner",{CornerRadius=typeof(radius)=="UDim" and radius or UDim.new(0,radius or 10)},object)
-end
-
-local function outline(object,color,transparency,thickness)
-    return make("UIStroke",{Color=color or C.line,Transparency=transparency or .5,Thickness=thickness or 1},object)
-end
-
--- Draw the Andepzai A mark locally, so the interface keeps its icon without
--- requiring an image asset or a custom-loader API.
-local function makeAndepzaiLogo(parent,position,size,color)
-    local holder=make("Frame",{BackgroundTransparency=1,BorderSizePixel=0,Position=position,Size=UDim2.fromOffset(size,size)},parent)
-    local scale=size/24
-    local function bar(x,y,w,h,angle)
-        local piece=make("Frame",{BackgroundColor3=color,BorderSizePixel=0,Position=UDim2.fromOffset(x*scale,y*scale),Size=UDim2.fromOffset(w*scale,h*scale),Rotation=angle or 0},holder)
-        round(piece,99)
-        return piece
-    end
-    local function line(x,y,x2,y2,thickness)
-        local dx,dy=x2-x,y2-y
-        local length=math.sqrt(dx*dx+dy*dy)
-        return bar((x+x2-length)/2,(y+y2-(thickness or 2))/2,length,thickness or 2,math.deg(math.atan2(dy,dx)))
-    end
-    line(5,20,12,3,2.6)
-    line(12,3,19,20,2.6)
-    bar(8,14,8,2.4)
-    return holder
-end
-
-local uiConnections={}
-local function connect(signal,callback)
-    local connection=signal:Connect(callback)
-    uiConnections[#uiConnections+1]=connection
-    return connection
-end
-
-local screen=make("Frame",{Name="Screen",Size=UDim2.fromScale(1,1),BackgroundTransparency=1},gui)
-local stage=make("Frame",{Name="KhanhlyStage",Size=UDim2.fromOffset(640,520),Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.5),BackgroundTransparency=1},screen)
-local stageScale=make("UIScale",{Scale=1},stage)
-local panel=make("Frame",{Name="Main",Size=UDim2.fromScale(1,1),BackgroundColor3=C.base,BorderSizePixel=0},stage)
-round(panel,18)
-outline(panel,C.cream,.72,1.2)
-make("UIGradient",{Rotation=90,Color=ColorSequence.new(C.base,C.card)},panel)
-
-local header=make("Frame",{Name="Header",Size=UDim2.new(1,0,0,72),BackgroundColor3=rgb(22,22,27),BorderSizePixel=0},panel)
-round(header,18)
-make("Frame",{Size=UDim2.new(1,0,0,18),Position=UDim2.new(0,0,1,-18),BackgroundColor3=rgb(22,22,27),BorderSizePixel=0},header)
-for index,color in ipairs({rgb(48,209,88),rgb(255,83,81),rgb(255,202,40)}) do
-    local dot=make("Frame",{Name="Dot"..index,Position=UDim2.fromOffset(16+(index-1)*16,16),Size=UDim2.fromOffset(10,10),BackgroundColor3=color,BorderSizePixel=0},header)
-    round(dot,99)
-end
-makeAndepzaiLogo(header,UDim2.fromOffset(72,14),40,C.accent)
-make("TextLabel",{Text="Andepzai Hop",Font=Enum.Font.GothamBold,TextSize=20,TextColor3=C.white,BackgroundTransparency=1,Position=UDim2.fromOffset(124,10),Size=UDim2.new(1,-250,0,27),TextXAlignment=Enum.TextXAlignment.Left},header)
-make("TextLabel",{Text="SERVER BROWSER  •  EVENT FEED  •  AUTO HOP",Font=Enum.Font.GothamMedium,TextSize=9,TextColor3=C.muted,BackgroundTransparency=1,Position=UDim2.fromOffset(126,38),Size=UDim2.new(1,-250,0,16),TextXAlignment=Enum.TextXAlignment.Left},header)
-local hideButton=make("TextButton",{Name="Hide",Text="−",Font=Enum.Font.GothamBold,TextSize=20,TextColor3=C.accent,BackgroundColor3=C.track,BackgroundTransparency=.2,BorderSizePixel=0,Position=UDim2.new(1,-91,0,15),Size=UDim2.fromOffset(30,30),AutoButtonColor=false},header)
-round(hideButton,15)
-outline(hideButton,C.accent,.65,1)
-local close=make("TextButton",{Name="Close",Text="×",Font=Enum.Font.GothamBold,TextSize=20,TextColor3=C.red,BackgroundColor3=C.track,BackgroundTransparency=.2,BorderSizePixel=0,Position=UDim2.new(1,-51,0,15),Size=UDim2.fromOffset(30,30),AutoButtonColor=false},header)
-round(close,15)
-outline(close,C.red,.6,1)
-
-statusLabel=make("TextLabel",{Text="Status: Ready",Font=Enum.Font.GothamMedium,TextSize=12,TextColor3=C.white,BackgroundColor3=C.card,BorderSizePixel=0,Position=UDim2.fromOffset(16,82),Size=UDim2.new(1,-32,0,32),TextXAlignment=Enum.TextXAlignment.Left},panel)
-round(statusLabel,12)
-outline(statusLabel,C.line,.58,1)
-make("UIPadding",{PaddingLeft=UDim.new(0,13),PaddingRight=UDim.new(0,10)},statusLabel)
-currentServerLabel=make("TextLabel",{Text="Server: loading...",Font=Enum.Font.Gotham,TextSize=10,TextColor3=C.muted,BackgroundTransparency=1,Position=UDim2.fromOffset(18,117),Size=UDim2.new(1,-36,0,17),TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd},panel)
-
-local pageHost=make("Frame",{Name="Pages",Position=UDim2.fromOffset(12,137),Size=UDim2.new(1,-24,1,-204),BackgroundTransparency=1,ClipsDescendants=true},panel)
-local pages={}
-local function makePage(name)
-    local page=make("ScrollingFrame",{Name=name,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.new(0,0,0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=3,ScrollBarImageColor3=C.muted,ScrollingDirection=Enum.ScrollingDirection.Y},pageHost)
-    make("UIPadding",{PaddingLeft=UDim.new(0,4),PaddingRight=UDim.new(0,4),PaddingTop=UDim.new(0,2),PaddingBottom=UDim.new(0,6)},page)
-    make("UIListLayout",{Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder},page)
-    pages[#pages+1]=page
-    return page
-end
-
-local function addSection(parent,name,description)
-    local frame=make("Frame",{BackgroundColor3=rgb(23,23,28),BorderSizePixel=0,Size=UDim2.new(1,-8,0,0),AutomaticSize=Enum.AutomaticSize.Y,LayoutOrder=1},parent)
-    round(frame,14)
-    outline(frame,C.line,.62,1)
-    make("UIPadding",{PaddingTop=UDim.new(0,10),PaddingBottom=UDim.new(0,10),PaddingLeft=UDim.new(0,10),PaddingRight=UDim.new(0,10)},frame)
-    make("UIListLayout",{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder},frame)
-    make("TextLabel",{Text=name,Font=Enum.Font.GothamBold,TextSize=14,TextColor3=C.white,BackgroundTransparency=1,Size=UDim2.new(1,0,0,21),TextXAlignment=Enum.TextXAlignment.Left,LayoutOrder=1},frame)
-    if description and description~="" then
-        make("TextLabel",{Text=description,Font=Enum.Font.Gotham,TextSize=10,TextColor3=C.muted,BackgroundTransparency=1,Size=UDim2.new(1,0,0,17),TextXAlignment=Enum.TextXAlignment.Left,TextWrapped=true,LayoutOrder=2},frame)
-    end
-    return frame
-end
-
-local function addInfo(parent,value)
-    local label=make("TextLabel",{Text=value,Font=Enum.Font.Gotham,TextSize=10,TextColor3=rgb(184,184,196),BackgroundColor3=C.track,BorderSizePixel=0,Size=UDim2.new(1,0,0,32),TextXAlignment=Enum.TextXAlignment.Left,TextWrapped=true,LayoutOrder=50},parent)
-    round(label,9)
-    make("UIPadding",{PaddingLeft=UDim.new(0,9),PaddingRight=UDim.new(0,7)},label)
-    return label
-end
-
-local function addActionRow(parent,items)
-    local row=make("Frame",{BackgroundTransparency=1,Size=UDim2.new(1,0,0,35),LayoutOrder=80},parent)
-    local count=#items
-    local gap=6
-    for index,item in ipairs(items) do
-        local button=make("TextButton",{Text=item[1],Font=Enum.Font.GothamBold,TextSize=10,TextColor3=C.white,BackgroundColor3=item[3] or C.pill,BorderSizePixel=0,AutoButtonColor=false,Position=UDim2.new((index-1)/count,(index-1)*gap/count,0,0),Size=UDim2.new(1/count,-gap*(count-1)/count,1,0)},row)
-        round(button,10)
-        connect(button.Activated,item[2])
-    end
-    return row
-end
-
-redraw=function()
-    for key,control in pairs(controls) do
-        if control.Kind=="Toggle" and control.Button and control.Button.Parent then
-            local on=cfg[key]==true
-            control.Button.Text=on and "ON" or "OFF"
-            control.Button.BackgroundColor3=on and C.green or C.pill
-            control.Button.TextColor3=on and C.black or C.white
-        elseif control.Kind=="Cycle" and control.Button and control.Button.Parent then
-            local value=cfg[key]
-            local shown=control.Formatter and control.Formatter(value) or tostring(value)
-            control.Button.Text=control.Prefix..shown
-        elseif control.Kind=="Stepper" and control.ValueLabel and control.ValueLabel.Parent then
-            control.ValueLabel.Text=tostring(cfg[key])
-        end
-    end
-end
-
-local function addToggle(parent,key,label,description)
-    local row=make("Frame",{BackgroundColor3=C.track,BorderSizePixel=0,Size=UDim2.new(1,0,0,48),LayoutOrder=10},parent)
-    round(row,10)
-    make("TextLabel",{Text=label,Font=Enum.Font.GothamMedium,TextSize=12,TextColor3=C.white,BackgroundTransparency=1,Position=UDim2.fromOffset(10,4),Size=UDim2.new(1,-105,0,19),TextXAlignment=Enum.TextXAlignment.Left},row)
-    make("TextLabel",{Text=description,Font=Enum.Font.Gotham,TextSize=9,TextColor3=C.muted,BackgroundTransparency=1,Position=UDim2.fromOffset(10,25),Size=UDim2.new(1,-105,0,16),TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd},row)
-    local button=make("TextButton",{Text="OFF",Font=Enum.Font.GothamBold,TextSize=10,TextColor3=C.white,BackgroundColor3=C.pill,BorderSizePixel=0,Position=UDim2.new(1,-70,.5,-14),Size=UDim2.fromOffset(58,28),AutoButtonColor=false},row)
-    round(button,9)
-    controls[key]={Kind="Toggle",Button=button}
-    connect(button.Activated,function()
-        local value=not cfg[key]
-        if value and (key=="Yama" or key=="Tushita" or key=="Lever") then
-            for _,other in ipairs({"Yama","Tushita","Lever"}) do
-                if other~=key then stopWorker(other) end
-            end
-        end
-        cfg[key]=value
-        if key=="AutoEventHop" then startHopMonitor() end
-        if key=="Yama" or key=="Tushita" or key=="Lever" then
-            if value then startWorker(key) else stopWorker(key) end
-        end
-        if key=="AvoidVisited" then invalidateServerList() end
-        redraw()
-    end)
-end
-
-local function addCycle(parent,key,label,values,formatter)
-    local row=make("Frame",{BackgroundColor3=C.track,BorderSizePixel=0,Size=UDim2.new(1,0,0,42),LayoutOrder=20},parent)
-    round(row,10)
-    make("TextLabel",{Text=label,Font=Enum.Font.GothamMedium,TextSize=11,TextColor3=C.white,BackgroundTransparency=1,Position=UDim2.fromOffset(10,0),Size=UDim2.new(.43,0,1,0),TextXAlignment=Enum.TextXAlignment.Left},row)
-    local button=make("TextButton",{Text="",Font=Enum.Font.GothamBold,TextSize=10,TextColor3=C.cream,BackgroundColor3=C.pill,BorderSizePixel=0,Position=UDim2.new(.45,0,0,6),Size=UDim2.new(.55,-10,0,30),AutoButtonColor=false,TextTruncate=Enum.TextTruncate.AtEnd},row)
-    round(button,9)
-    controls[key]={Kind="Cycle",Button=button,Prefix=label..": ",Values=values,Formatter=formatter}
-    local function setValue(value)
-        cfg[key]=value
-        if key=="EventTarget" then
-            hopState.CurrentTarget=value
-            if eventByLabel[value] then
-                activeEventTab=value
-                cfg.HopSource="Quantum Events"
-                if renderEventTabs then renderEventTabs() end
-            end
-        end
-        invalidateServerList()
-        redraw()
-    end
-    connect(button.Activated,function()
-        local current=cfg[key]
-        local index=1
-        for i,value in ipairs(values) do if tostring(value)==tostring(current) then index=i break end end
-        index=index%#values+1
-        setValue(values[index])
-    end)
-    return controls[key]
-end
-
-local function addStepper(parent,key,label,minValue,maxValue,step)
-    local row=make("Frame",{BackgroundColor3=C.track,BorderSizePixel=0,Size=UDim2.new(1,0,0,42),LayoutOrder=21},parent)
-    round(row,10)
-    make("TextLabel",{Text=label,Font=Enum.Font.GothamMedium,TextSize=11,TextColor3=C.white,BackgroundTransparency=1,Position=UDim2.fromOffset(10,0),Size=UDim2.new(.45,0,1,0),TextXAlignment=Enum.TextXAlignment.Left},row)
-    local minus=make("TextButton",{Text="−",Font=Enum.Font.GothamBold,TextSize=16,TextColor3=C.white,BackgroundColor3=C.pill,BorderSizePixel=0,Position=UDim2.new(.49,0,0,6),Size=UDim2.fromOffset(30,30),AutoButtonColor=false},row)
-    local valueLabel=make("TextLabel",{Text=tostring(cfg[key]),Font=Enum.Font.GothamBold,TextSize=11,TextColor3=C.cream,BackgroundTransparency=1,Position=UDim2.new(.49,36,0,0),Size=UDim2.new(.22,0,1,0),TextXAlignment=Enum.TextXAlignment.Center},row)
-    local plus=make("TextButton",{Text="+",Font=Enum.Font.GothamBold,TextSize=16,TextColor3=C.white,BackgroundColor3=C.pill,BorderSizePixel=0,Position=UDim2.new(1,-40,0,6),Size=UDim2.fromOffset(30,30),AutoButtonColor=false},row)
-    round(minus,9);round(plus,9)
-    controls[key]={Kind="Stepper",ValueLabel=valueLabel}
-    local function change(amount)
-        cfg[key]=math.clamp((tonumber(cfg[key]) or minValue)+amount,minValue,maxValue)
-        if key=="MinPlayers" then cfg.MaxPlayers=math.max(cfg.MaxPlayers,cfg.MinPlayers) end
-        if key=="MaxPlayers" then cfg.MinPlayers=math.min(cfg.MinPlayers,cfg.MaxPlayers) end
-        invalidateServerList()
-        redraw()
-    end
-    connect(minus.Activated,function() change(-step) end)
-    connect(plus.Activated,function() change(step) end)
-end
-
-local serverPage=makePage("Server")
-local eventsPage=makePage("Events")
-local jobsPage=makePage("Jobs")
-local settingsPage=makePage("Settings")
-for index,page in ipairs(pages) do page.Visible=index==1 end
-
-local actionSection=addSection(serverPage,"Hop controls","Choose a source, reset to get a fresh list, or click a server row to join it.")
-addActionRow(actionSection,{
-    {"SERVER NEW",resetNewServers,C.blue},
-    {"SELECTED",manualHopSelected,C.purple},
-    {"RANDOM",manualRandomHop,rgb(117,73,130)},
-})
-addActionRow(actionSection,{
-    {"EVENT HOP",manualEventHop,C.teal},
-    {"REJOIN",rejoinCurrent,rgb(92,87,106)},
-    {"CLEAR",function()
-        genv.__ADZ_HOP_VISITED={}
-        table.clear(feedCache)
-        setStatus("Visited server history cleared")
-        if renderServerList then renderServerList() end
-    end,rgb(111,76,83)},
-})
-
-local listSection=addSection(serverPage,"Server browser","Click a row to join immediately. New servers are filtered by player count and visited history.")
-serverListStatus=make("TextLabel",{Text="No list loaded",Font=Enum.Font.Gotham,TextSize=10,TextColor3=C.muted,BackgroundTransparency=1,Size=UDim2.new(1,0,0,18),TextXAlignment=Enum.TextXAlignment.Left,LayoutOrder=1},listSection)
-serverListFrame=make("ScrollingFrame",{Name="Servers",BackgroundColor3=rgb(18,18,22),BorderSizePixel=0,Size=UDim2.new(1,0,0,170),CanvasSize=UDim2.new(0,0,0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=4,ScrollBarImageColor3=C.muted,LayoutOrder=2},listSection)
-round(serverListFrame,10)
-make("UIPadding",{PaddingTop=UDim.new(0,5),PaddingBottom=UDim.new(0,5),PaddingLeft=UDim.new(0,5),PaddingRight=UDim.new(0,5)},serverListFrame)
-make("UIListLayout",{Padding=UDim.new(0,5),SortOrder=Enum.SortOrder.LayoutOrder},serverListFrame)
-
-renderServerList=function()
-    if not serverListFrame or not serverListFrame.Parent then return end
-    for _,child in ipairs(serverListFrame:GetChildren()) do
-        if child:IsA("TextButton") then child:Destroy() end
-    end
-    local list=hopState.Servers or {}
-    if serverListStatus and serverListStatus.Parent then
-        serverListStatus.Text=(#list>0 and (#list.." server(s) • ") or "No server • ")..(hopState.LastError or "ready")
-    end
-    for index,server in ipairs(list) do
-        if index>40 then break end
-        local selected=hopState.Selected and hopState.Selected.Id==server.Id
-        local detail=server.Event and (" • "..server.Event.." "..formatAge(server.Age)) or " • public"
-        local shortId=string.sub(tostring(server.Id or ""),1,8)
-        local label=string.format("%02d  %d/%d  %s%s  [%s]",index,server.Players,server.MaxPlayers,selected and "✓ " or "",detail,shortId)
-        local row=make("TextButton",{Text=label,Font=Enum.Font.GothamMedium,TextSize=10,TextColor3=selected and C.accent or C.white,BackgroundColor3=selected and rgb(49,49,56) or rgb(28,28,34),BorderSizePixel=0,Size=UDim2.new(1,-10,0,29),AutoButtonColor=false,TextXAlignment=Enum.TextXAlignment.Left,LayoutOrder=index},serverListFrame)
-        round(row,8)
-        make("UIPadding",{PaddingLeft=UDim.new(0,9),PaddingRight=UDim.new(0,5)},row)
-        connect(row.Activated,function()
-            hopState.Selected=server
-            setStatus("Joining "..server.Players.." players"..(server.Event and (" • "..server.Event) or ""))
-            renderServerList()
-            task.spawn(function() teleportToServer(server,"clicked server",true) end)
-        end)
-    end
-end
-
-local eventSection=addSection(eventsPage,"Event targets","The 13 QuantumOnyx tabs you supplied. Select one to refresh its newest servers.")
-eventTabBar=make("ScrollingFrame",{Name="EventTabs",BackgroundColor3=C.track,BorderSizePixel=0,Size=UDim2.new(1,0,0,84),CanvasSize=UDim2.fromOffset(0,0),AutomaticCanvasSize=Enum.AutomaticSize.X,ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=3,ScrollBarImageColor3=C.muted,LayoutOrder=3},eventSection)
-round(eventTabBar,10)
-make("UIPadding",{PaddingLeft=UDim.new(0,5),PaddingRight=UDim.new(0,5),PaddingTop=UDim.new(0,5),PaddingBottom=UDim.new(0,5)},eventTabBar)
-make("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,5),SortOrder=Enum.SortOrder.LayoutOrder},eventTabBar)
-renderEventTabs=function()
-    if not eventTabBar or not eventTabBar.Parent then return end
-    for _,child in ipairs(eventTabBar:GetChildren()) do
-        if child:IsA("TextButton") then child:Destroy() end
-    end
-    table.clear(eventTabButtons)
-    for index,definition in ipairs(EVENT_DEFS) do
-        local selected=activeEventTab==definition.Label
-        local width=math.max(82,#definition.Label*5+22)
-        local button=make("TextButton",{Text=definition.Label,Font=Enum.Font.GothamBold,TextSize=9,TextColor3=selected and C.accent or C.white,BackgroundColor3=selected and rgb(65,57,52) or rgb(45,45,54),BorderSizePixel=0,AutoButtonColor=false,Size=UDim2.fromOffset(width,27),LayoutOrder=index,TextTruncate=Enum.TextTruncate.AtEnd},eventTabBar)
-        round(button,8)
-        eventTabButtons[definition.Label]=button
-        connect(button.Activated,function() chooseEventTab(definition.Label,true) end)
-    end
-end
-local feedSection=addSection(eventsPage,"QuantumOnyx feed","Uses all 13 API endpoints and rejects stale or full entries before joining.")
-local feedInfo=addInfo(feedSection,"Feed check: not run")
-addActionRow(feedSection,{
-    {"CHECK ALL",function()
-        task.spawn(function()
-            setStatus("Checking QuantumOnyx feeds")
-            local parts={}
-            table.clear(feedCache)
-            for _,definition in ipairs(EVENT_DEFS) do
-                local list,err=fetchQuantum(definition,false)
-                parts[#parts+1]=definition.Label.." "..#list
-                if err and err~="No fresh server in feed" then parts[#parts]=parts[#parts].." !" end
-            end
-            feedInfo.Text=table.concat(parts,"  •  ")
-            setStatus("Feed check complete")
-        end)
-    end,C.teal},
-    {"HOP EVENT",manualEventHop,C.purple},
-})
-addInfo(feedSection,"After selecting an event, open the Server tab to view its server list. Clicking a row joins it automatically.")
-
-local jobs=addSection(jobsPage,"Automation jobs","Yama, Tushita and Temple helpers are independent. Only one item job runs at a time.")
-addToggle(jobs,"Yama","Auto Get Yama","Farm Elite Hunters 0/30, then pull Sealed Katana")
-addToggle(jobs,"Tushita","Auto Get Tushita","Holy Torch, five torches and Longma")
-addToggle(jobs,"Lever","Auto Pull Lever [V4]","Temple of Time lever when the door is ready")
-addToggle(jobs,"AutoHop","Auto Hop when waiting","Hop when the selected job cannot find its target")
-addToggle(jobs,"AutoEventHop","Auto Hop to event feed","Poll one QuantumOnyx event and hop to its newest server")
-
-local sourceSection=addSection(settingsPage,"Hop source and filters","Tap a value to cycle it. Public servers use pagination; event servers are filtered by age and player count.")
-sourceControl=addCycle(sourceSection,"HopSource","Source",{"Auto","Public Servers","Quantum Events"})
-eventControl=addCycle(sourceSection,"EventTarget","Target",(function()
-    local values={"Any Event"}
-    for _,definition in ipairs(EVENT_DEFS) do values[#values+1]=definition.Label end
-    return values
-end)())
-sortControl=addCycle(sourceSection,"SortMode","Sort",{"Lowest Players","Newest Event","Random"})
-addCycle(sourceSection,"FeedMaxAge","Feed age",{60,300,600,900,1800},function(value) return formatAge(value) end)
-addCycle(sourceSection,"AutoInterval","Auto interval",{15,30,60,120},function(value) return tostring(value).."s" end)
-addCycle(sourceSection,"RefreshPages","Public pages",{1,3,5,10},function(value) return tostring(value).." page(s)" end)
-addToggle(sourceSection,"AvoidVisited","Avoid visited servers","Keep a short JobId history and skip those servers")
-addStepper(sourceSection,"MinPlayers","Minimum players",0,11,1)
-addStepper(sourceSection,"MaxPlayers","Maximum players",1,12,1)
-
-local sessionSection=addSection(settingsPage,"Session and cleanup","Utilities for the current Roblox server.")
-local sessionInfo=addInfo(sessionSection,"JobId: "..string.sub(tostring(game.JobId),1,18).."...")
-addActionRow(sessionSection,{
-    {"COPY JOB ID",function()
-        local setter=genv.setclipboard or setclipboard
-        if type(setter)=="function" then pcall(setter,game.JobId);setStatus("JobId copied") else setStatus("Clipboard unavailable") end
-    end,C.blue},
-    {"COPY LIST",function()
-        local setter=genv.setclipboard or setclipboard
-        if type(setter)=="function" then
-            local lines={}
-            for _,server in ipairs(hopState.Servers or {}) do lines[#lines+1]=server.Id end
-            pcall(setter,table.concat(lines,"\n"));setStatus(#lines.." JobId(s) copied")
-        else setStatus("Clipboard unavailable") end
-    end,C.blue},
-})
-addActionRow(sessionSection,{
-    {"DESTROY HUB",function()
-        if type(genv.__ADZ_HOP_DESTROY)=="function" then genv.__ADZ_HOP_DESTROY() end
-    end,C.red},
-})
-
-local nav=make("Frame",{Name="BottomTabs",Position=UDim2.new(.5,-240,1,-65),Size=UDim2.fromOffset(480,54),BackgroundColor3=C.card,BorderSizePixel=0},panel)
-round(nav,19)
-outline(nav,C.line,.55,1)
-local navRail=make("Frame",{Position=UDim2.fromOffset(5,5),Size=UDim2.new(1,-10,1,-10),BackgroundTransparency=1},nav)
-local navTitles={"Server","Events","Jobs","Settings"}
-local navIcons={"⌂","◇","⚔","⚙"}
-local navButtons={}
-local currentPage=1
-local function tintNav()
-    for i,button in ipairs(navButtons) do
-        local selected=i==currentPage
-        button.BackgroundColor3=selected and C.pill or C.card
-        button.BackgroundTransparency=selected and .05 or 1
-        button.TextColor3=selected and C.accent or C.muted
-    end
-end
-local function selectPage(index)
-    if not pages[index] or index==currentPage then return end
-    pages[currentPage].Visible=false
-    currentPage=index
-    pages[currentPage].Visible=true
-    tintNav()
-end
-for index,title in ipairs(navTitles) do
-    local button=make("TextButton",{Text=navIcons[index].."\n"..title,Font=Enum.Font.GothamBold,TextSize=12,TextColor3=C.muted,BackgroundColor3=C.card,BackgroundTransparency=1,BorderSizePixel=0,AutoButtonColor=false,Position=UDim2.new((index-1)/#navTitles,0,0,0),Size=UDim2.new(1/#navTitles,0,1,0),TextYAlignment=Enum.TextYAlignment.Center},navRail)
-    round(button,14)
-    navButtons[index]=button
-    connect(button.Activated,function() selectPage(index) end)
-end
-tintNav()
-
-local dragging=false
-local dragStart,frameStart
-connect(header.InputBegan,function(input)
-    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
-        dragging=true
-        dragStart=input.Position
-        frameStart=stage.Position
-    end
-end)
-connect(header.InputEnded,function(input)
-    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then dragging=false end
-end)
-connect(UIS.InputChanged,function(input)
-    if dragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
-        local delta=input.Position-dragStart
-        stage.Position=UDim2.new(frameStart.X.Scale,frameStart.X.Offset+delta.X,frameStart.Y.Scale,frameStart.Y.Offset+delta.Y)
-    end
-end)
-
-local function resize()
-    local size=screen.AbsoluteSize
-    if size.X<1 or size.Y<1 then return end
-    stageScale.Scale=math.clamp(math.min((size.X-18)/640,(size.Y-18)/520),.45,1.12)
-end
-connect(screen:GetPropertyChangedSignal("AbsoluteSize"),resize)
-resize()
-
-local dock=make("TextButton",{Name="Launcher",Text="",BackgroundColor3=C.black,BorderSizePixel=0,Position=UDim2.new(.5,-28,1,-72),Size=UDim2.fromOffset(56,56),AutoButtonColor=false,Visible=false},screen)
-round(dock,28)
-outline(dock,C.accent,.35,1.4)
-makeAndepzaiLogo(dock,UDim2.fromOffset(11,11),34,C.accent)
-local function showWindow()
-    panel.Visible=true
-    dock.Visible=false
-end
-local function hideWindow()
-    panel.Visible=false
-    dock.Visible=true
-end
-
-local function updateCurrentServer()
-    if not currentServerLabel or not currentServerLabel.Parent then return end
-    local count=#Players:GetPlayers()
-    local maximum=tonumber(Players.MaxPlayers) or 12
-    currentServerLabel.Text=string.format("Server: %d/%d players  •  JobId %s  •  visited %d",count,maximum,string.sub(tostring(game.JobId),1,8),#(genv.__ADZ_HOP_VISITED or {}))
-end
-
-local function destroyFull()
-    if not alive then return end
-    alive=false
-    for key in pairs(cfg) do cfg[key]=false end
-    for key,thread in pairs(workers) do
-        if type(task.cancel)=="function" then pcall(task.cancel,thread) end
-        workers[key]=nil
-    end
-    if hopState.Monitor and type(task.cancel)=="function" then pcall(task.cancel,hopState.Monitor) end
-    hopState.Monitor=nil
-    for _,connection in ipairs(uiConnections) do pcall(connection.Disconnect,connection) end
-    table.clear(uiConnections)
-    if gui then pcall(gui.Destroy,gui) end
-    if genv.__ADZ_HOP_DESTROY==destroyFull then genv.__ADZ_HOP_DESTROY=nil end
-end
-
-connect(hideButton.Activated,hideWindow)
-connect(dock.Activated,showWindow)
-connect(close.Activated,destroyFull)
-genv.__ADZ_HOP_DESTROY=destroyFull
-genv.__ADZ_HOP_CONFIG=cfg
-redraw()
-renderEventTabs()
-renderServerList()
-updateCurrentServer()
-startHopMonitor()
-task.spawn(function()
-    while aliveNow() do
-        updateCurrentServer()
-        task.wait(2)
-    end
-end)
-setStatus("Ready • choose a tab or refresh servers")
-
-end
-
--- These callbacks must stay outside the disabled legacy UI blocks.  The
--- active Khanhly shell below uses the same hop actions at build time.
-local function formatAge(seconds)
-    seconds=math.max(0,math.floor(tonumber(seconds) or 0))
-    if seconds<60 then return seconds.."s" end
-    if seconds<3600 then return math.floor(seconds/60).."m" end
-    return math.floor(seconds/3600).."h"
-end
-
-local function manualRefresh()
-    task.spawn(function() refreshServers("manual",true,false) end)
-end
-
-local function manualHopSelected()
-    task.spawn(function()
-        if not hopState.Selected then
-            local found=refreshServers("select",true,false)
-            if not found then return end
-            hopState.Selected=hopState.Servers[1]
-        end
-        teleportToServer(hopState.Selected,"selected",true)
-    end)
-end
-
-local function manualRandomHop()
-    task.spawn(function()
-        local found=refreshServers("random",true,false)
-        if not found then return end
-        local index=math.random(1,#hopState.Servers)
-        hopState.Selected=hopState.Servers[index]
-        if renderServerList then renderServerList() end
-        teleportToServer(hopState.Selected,"random",true)
-    end)
-end
-
-local function manualEventHop()
-    task.spawn(function()
-        if cfg.EventTarget=="Any Event" then
-            setStatus("Select one event before using Event Hop")
-            return
-        end
-        local oldSource=cfg.HopSource
-        cfg.HopSource="Quantum Events"
-        local found=refreshServers("event: "..cfg.EventTarget,true,false)
-        if found then
-            hopState.Selected=hopState.Servers[1]
-            if renderServerList then renderServerList() end
-            teleportToServer(hopState.Selected,cfg.EventTarget,true)
-        end
-        cfg.HopSource=oldSource
-    end)
-end
-
-local function invalidateServerList()
-    hopState.Servers={}
-    hopState.Selected=nil
-    hopState.LastRefresh=0
-    if renderServerList then renderServerList() end
-end
-
-local function chooseEventTab(label,refresh)
-    if not eventByLabel[label] then return end
-    activeEventTab=label
-    cfg.EventTarget=label
-    cfg.HopSource="Quantum Events"
-    hopState.CurrentTarget=label
-    invalidateServerList()
-    if renderEventTabs then renderEventTabs() end
-    if redraw then redraw() end
-    if refresh then task.spawn(function() refreshServers("tab: "..label,true,false) end) end
-end
-
-local function resetNewServers()
-    chooseEventTab(activeEventTab,false)
-    genv.__ADZ_HOP_VISITED={}
-    table.clear(feedCache)
-    invalidateServerList()
-    setStatus("Reset • loading new "..activeEventTab.." servers")
-    task.spawn(function() refreshServers("reset / new",true,false) end)
-end
-
--- Complete Khanhly-style shell.  This is the active presentation layer; the
--- hop workers and QuantumOnyx API logic remain above this UI-only block.
-do
-local Hub={}
-local dead=false
-local connections={}
-local running={}
-local state="intro"
-local current=1
-local modal=false
-local drag
-local windowPosition=UDim2.fromScale(.5,.5)
-local stopIntro
-local cancelSwipe=function() end
-
-local prefs={blur=true,reduced=false,transparency=8}
-local gui=Instance.new("ScreenGui")
-gui.Name="AndepzaiHopKhanhly"
-gui.ResetOnSpawn=false
-gui.IgnoreGuiInset=true
-gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
-local coreGui=game:GetService("CoreGui")
-local attached=pcall(function() gui.Parent=coreGui end)
-if not attached or not gui.Parent then gui.Parent=LP:WaitForChild("PlayerGui") end
-
-local rgb=Color3.fromRGB
-local C={
-    base=rgb(15,15,18),card=rgb(25,25,30),track=rgb(38,38,45),pill=rgb(52,52,60),
-    accent=rgb(226,196,140),cream=rgb(244,228,192),white=rgb(244,244,247),
-    muted=rgb(150,152,165),line=rgb(66,67,78),green=rgb(96,205,157),red=rgb(240,112,116),
-    black=rgb(10,10,13),blue=rgb(74,100,156),purple=rgb(100,77,151),teal=rgb(53,133,116),
-}
-local logoAsset=""
-do
-    local configured=tostring(genv.__ADZ_HOP_ICON_ID or "")
-    if configured~="" then
-        logoAsset=configured:match("^rbxasset") and configured or ("rbxassetid://"..configured)
-    end
-    if logoAsset=="" then
-        local loader=genv.getcustomasset
-        if type(loader)~="function" and type(getcustomasset)=="function" then loader=getcustomasset end
-        if type(loader)~="function" and type(syn)=="table" and type(syn.getcustomasset)=="function" then loader=syn.getcustomasset end
-        if type(loader)=="function" then
-            -- Prefer the exact ADZ image supplied for this build.  The small
-            -- compatibility filename remains as a fallback for old folders.
-            for _,fileName in ipairs({"1000382628.png","andepzai_hop_icon.png"}) do
-                local ok,result=pcall(loader,fileName)
-                if ok and type(result)=="string" and result~="" then logoAsset=result;break end
-            end
-        end
-    end
-end
-local center=Vector2.new(.5,.5)
-local full=UDim2.fromScale(1,1)
-local middle=UDim2.fromScale(.5,.5)
-local origin=UDim2.fromOffset(0,0)
 local px=UDim2.fromOffset
-local rel=UDim2.fromScale
+local rgb=Color3.fromRGB
+local screen=make("ScreenGui",gui,{Name="ADZEvents",ResetOnSpawn=false,DisplayOrder=70})
+screen.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+local function buildUI()
+ local U=UDim2.new
+ local tween=game:GetService("TweenService")
+ local gold,ink,pale,muted=rgb(255,211,74),rgb(19,23,32),rgb(242,245,251),rgb(166,180,201)
+ local function ease(o,t,props)
+  tween:Create(o,TweenInfo.new(t,Enum.EasingStyle.Quart,Enum.EasingDirection.Out),props):Play()
+ end
+ local function round(o,n)
+  make("UICorner",o,{CornerRadius=UDim.new(0,n)})
+  return o
+ end
+ local function box(parent,pos,size,color,alpha)
+  return make("Frame",parent,{Position=pos,Size=size,BorderSizePixel=0,BackgroundColor3=color or ink,BackgroundTransparency=alpha or 0})
+ end
+ local function title(parent,s,pos,size,n,color)
+  return make("TextLabel",parent,{Position=pos,Size=size,Text=s,TextSize=n,TextColor3=color or pale,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left,BackgroundTransparency=1})
+ end
+ -- Each glyph is a set of strokes on a 20-unit grid.
+ local paths={
+  hop={{2,5,17,5},{13,1,17,5},{13,9,17,5},{18,15,3,15},{7,11,3,15},{7,19,3,15}},
+  task={{3,3,17,3},{17,3,17,17},{17,17,3,17},{3,17,3,3},{6,10,9,13},{9,13,14,7}},
+  close={{4,4,16,16},{4,16,16,4}},hide={{3,12,17,12}},
+  blade={{3,17,16,4},{3,11,9,17},{9,8,17,2},{17,2,14,10},{14,10,9,14}},
+  boss={{2,4,5,9},{18,4,15,9},{5,9,15,9},{5,9,6,16},{6,16,14,16},{14,16,15,9},{9,12,11,12}},
+  refresh={{3,9,7,4},{7,4,16,4},{16,4,13,1},{17,11,13,16},{13,16,4,16},{4,16,7,19}},
+  play={{5,3,16,10},{16,10,5,17},{5,17,5,3}},
+  event={{2,10,10,2},{10,2,18,10},{18,10,10,18},{10,18,2,10}},
+  source={{3,16,3,12},{9,16,9,8},{15,16,15,3}},
+  auto={{9,2,4,11},{4,11,15,9},{15,9,10,18}},
+  lever={{2,17,18,17},{7,16,13,4},{11,3,15,5}},
+  race={{3,15,10,9},{10,9,17,15},{3,9,10,3},{10,3,17,9}},
+  music={{6,15,6,5},{6,5,16,2},{16,2,16,13},{2,16,6,15},{12,14,16,13}},
+  dual={{2,2,17,17},{3,17,18,2},{2,12,8,18},{12,18,18,12}},
+  torch={{8,18,12,18},{10,18,10,11},{6,11,14,11},{6,11,5,6},{5,6,11,1},{11,1,15,7},{15,7,14,11}}
+ }
+ local function glyph(parent,name,color)
+  local base=box(parent,U(0,11,.5,-10),px(20,20),ink,1)
+  for _,l in ipairs(paths[name]) do
+   local x,y,a,b=table.unpack(l)
+   local line=round(box(base,px((x+a)/2,(y+b)/2),px(math.sqrt((a-x)^2+(b-y)^2)+1,2),color),2)
+   line.AnchorPoint=Vector2.new(.5,.5)
+   line.Rotation=math.deg(math.atan2(b-y,a-x))
+  end
+  return base
+ end
+ local panel=round(box(screen,U(.5,0,.5,0),px(420,470),rgb(255,255,255),.09),21)
+ panel.AnchorPoint=Vector2.new(.5,.5)
+ make("UIGradient",panel,{Rotation=48,Color=ColorSequence.new(rgb(36,45,64),rgb(9,12,20))})
+ make("UIStroke",panel,{Thickness=1,Color=muted,Transparency=.62})
+ local scale=make("UIScale",panel,{Scale=1})
+ local function control(parent,label,pos,size,fn,icon,accent)
+  local o=round(make("TextButton",parent,{Text=label,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=true,TextColor3=accent and ink or pale,BackgroundColor3=accent and gold or rgb(52,63,84),BackgroundTransparency=accent and 0 or .32,BorderSizePixel=0,AutoButtonColor=false}),11)
+  if icon then
+   local g=glyph(o,icon,accent and ink or gold)
+   if label=="" then g.Position=U(.5,-10,.5,-10)
+   else
+    make("UIPadding",o,{PaddingLeft=UDim.new(0,30),PaddingRight=UDim.new(0,4)})
+    g.Position=U(0,-21,.5,-10)
+   end
+  end
+  local stroke=make("UIStroke",o,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=gold,Transparency=1,Thickness=1.4})
+  local function press(down)
+   ease(stroke,.14,{Transparency=down and .1 or 1})
+   ease(o,.16,{BackgroundColor3=down and (accent and rgb(255,236,161) or rgb(83,93,110)) or (accent and gold or rgb(52,63,84))})
+  end
+  o.MouseButton1Down:Connect(function() press(true) end)
+  o.MouseButton1Up:Connect(function() press(false) end)
+  o.MouseLeave:Connect(function() press(false) end)
+  o.Activated:Connect(function() press(false) fn() end)
+  return o
+ end
+ local badge
+ local function open()
+  badge.Visible=false panel.Visible=true
+  panel.Position=U(.5,0,.5,24)
+  ease(panel,.32,{Position=U(.5,0,.5,0)})
+ end
+ badge=control(screen,"ADZ",px(9,9),px(46,46),open)
+ local mark=title(panel,"ADZ",px(17,6),px(54,38),21,gold)
+ title(panel,"ANDEPZAI",px(73,7),px(140,36),15)
+ control(panel,"",U(1,-94,0,7),px(38,36),function() panel.Visible=false badge.Visible=true end,"hide")
+ control(panel,"",U(1,-49,0,7),px(38,36),function() screen:Destroy() end,"close")
+ local status=title(panel,"Chọn sự kiện rồi nhấn Làm mới",U(0,18,1,-47),U(1,-36,0,43),13,muted)
+ status.TextWrapped=true
+ round(box(panel,U(0,16,1,-49),U(1,-32,0,1),muted,.73),1)
+ local hop,quest
+ local tabs={}
+ local bar=round(box(panel,px(14,93),U(.5,-18,0,3),gold),3)
+ local function page(n)
+  local obj=box(panel,px(14,106),U(1,-28,1,-164),ink,1)
+  tabs[n]=control(panel,"",U((n-1)*.5,n==1 and 14 or 4,0,51),U(.5,-18,0,38),function()
+   hop.Visible=n==1 quest.Visible=n==2
+   obj.Position=px(14+(n==1 and -9 or 9),106)
+   ease(obj,.22,{Position=px(14,106)})
+   ease(bar,.23,{Position=U((n-1)*.5,n==1 and 14 or 4,0,93)})
+   for i,b in ipairs(tabs) do ease(b,.18,{TextColor3=i==n and gold or muted}) end
+  end)
+  obj.Visible=n==1
+  return obj
+ end
+ hop=page(1) quest=page(2)
+ for n,b in ipairs(tabs) do
+  b.Text=n==1 and "Máy chủ" or "Nhiệm vụ"
+  b.TextColor3=n==1 and gold or muted
+  glyph(b,n==1 and "hop" or "task",gold)
+ end
+ local filters=box(hop,px(0,0),U(1,0,0,96),ink,1)
+ local list=make("ScrollingFrame",hop,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=gold,AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=px(0,0)})
+ make("UIListLayout",list,{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
+ local empty=title(hop,"Chưa có máy chủ",px(0,0),U(1,0,0,36),14,muted)
+ empty.TextXAlignment=Enum.TextXAlignment.Center
+ local function update() empty.Visible=not list:FindFirstChildWhichIsA("TextButton") end
+ list.ChildAdded:Connect(update) list.ChildRemoved:Connect(update)
+ local gear=box(quest,px(0,0),U(1,0,0,44),ink,1)
+ local grid=box(quest,px(0,52),U(1,0,1,-104),ink,1)
+ local layout=make("UIGridLayout",grid,{CellPadding=px(8,8),SortOrder=Enum.SortOrder.LayoutOrder})
+ local function resize()
+  local v=screen.AbsoluteSize
+  local wide=v.X>v.Y*1.15
+  local w,h=wide and 610 or 420,wide and 358 or 470
+  panel.Size=px(w,h)
+  scale.Scale=math.min(1.12,(v.X-16)/w,(v.Y-12)/h)
+  local left=wide and 249 or 0
+  local top=wide and 0 or 104
+  filters.Size=wide and px(238,194) or U(1,0,0,96)
+  list.Position=px(left,top) list.Size=U(1,-left,1,-top)
+  empty.Position=px(left,top+12) empty.Size=U(1,-left,0,36)
+  layout.CellSize=wide and U(1/3,-6,.5,-4) or U(.5,-4,1/3,-6)
+  for _,b in ipairs(filters:GetChildren()) do
+   local i=b.LayoutOrder-1
+   b.Size=wide and U(1,0,0,42) or U(.5,-4,0,44)
+   b.Position=wide and px(0,i*49) or U(i%2*.5,i%2*4,0,math.floor(i/2)*52)
+  end
+ end
+ screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+ open()
+ return {control=control,status=status,badge=badge,mark=mark,filters=filters,gear=gear,quest=quest,list=list,grid=grid,resize=resize}
+end
+local ui=buildUI()
+local control,status,badge,list=ui.control,ui.status,ui.badge,ui.list
+pcall(function()
+ local file="adz_events_1000383129.png"
+ local bytes="89504e470d0a1a0a0000000d4948445200000080000000800803000000f4e091f9000000206348524d00007a26000080840000fa00000080e8000075300000ea6000003a98000017709cba513c00000066504c5445ffffff01030d01040e11111018180c3b380b6c640aa99a08c1af084a450b302d0c635c0b988b09cab808ebd507fde405dac6070f100c27260b524c0b8d820ae4ce07d1be06857a0ab7a709f4dd07c0b00a1f1e0a413d0a5c550b746b0a9f910a7e740ab0a109379bc1570000000174524e530040e6d86600000001624b47440088051d480000000774494d4507ea0c1f0c2b298b59a4ed000003874944415478daeddb6bb3aa201406e022d4bc804a99d1aeb4ffff270fde316d8be9923d7358dfaa19df07244047773b53a64cfdd5daaf5c7ad3671a60e2950970f16a04d8fc690174fe94003eff77c116f9bf09b6c9ff2cd82aff9360bbfc0f02dd802df34705ba01dbe68f087403b6ce1f080c403760fbfc37810118800118800118c08ac745079d006cd9ced18505a04f3f1c3c3f20340cc3c8820478c1d8e163763a1f93b02ec2e000ee65d040c4dcf41af150aadb0f1000f9452ba37bdbeb8f183f9d7e78590e0601c4292d0f1fd5c30c670176c2d10aa6ff0bf301386b9a5a09d8f5cacee187cad707b06b77f8426011c29efc13e085d606dc897cfcc4454e643d68b815003d927e407262969b0c8313424100f6a0adc7d88bdebea224f03d9b4300d0ab8ae0af1642fa7f001e39b625863e2320a7a00150376f861d61b72efc95bbb89c8c9da657a000166a0404d780e87c62484cc68f8048e7090cb04729ef03523143b969b112d09b930003b858076a410b10538e478b01f860cc81ee81022066642e8f010160816d1563c0013f0525a0ea03f2d301509976c8a47f453a75c82580b20f083eb680eacb40ca3fc7a0807d7cee8d81faab6e5248a7f39701441c6916a7bced94363f9f1c00df0268bb1b3af8bd1e4072fe53257f2940b4591a03485a97a95afe97a7a0dd8dc5aed403485aabb8ad96bf700c1cba3190f6f2a96afeb25380b3f0d24d44be9c5f03a777a54b7a80898f1de0f1d67e84c5d29041ce845e31fc5a0049e4f623b12a5e28e46a58ec464319d0157d7a76b321005c0bdc2a6208e0f9b3eb0c3880b8382aba780810f9701b927dde9c823b0db37237fc0ee0696fe3ba36a05e6aa8e5d33466638028ed6d9c57bf30a9161b6eb9e28fe68df6402f9ffb93479c09a8961b6e157b8f51405fa3b01ecc0594826a2de80392cb10902accc7b3017bb123af27221940eef2556b550afba1afee0fa03c2901f220bcb2fe75b3b84a094e2af9dfdd21b1bd374086f7cc47ad805f821386588e5b01ea9d029ac7c5a7bc12f0cbd955b835b30850550d38263e2a3ff15408c8acf46580fa1404d5ada2e2b2c8dfe379e92bf440d444b2ebdcb6af033837630dc55fa42f0650954b0f380055df7ac200546f884301b0d2cd6840c03a650006600006600006b0d32cd819c01f03687fa6543f40fb73c5fa01da9f2dd7ff78bf7e80f6372cf4bf63a2ff2d1bfdef19e97fd30a98a0100f49508c8722cc880730cc4d3765ea3faa7fc20091fc88928dff0000002574455874646174653a63726561746500323032362d31322d33315431323a34323a35312b30303a303035a439820000002574455874646174653a6d6f6469667900323032362d31322d33315431323a34323a35312b30303a303044f9813e0000002874455874646174653a74696d657374616d7000323032362d31322d33315431323a34333a34302b30303a303096f3c0f50000000049454e44ae426082"
+ writefile(file,(bytes:gsub("..",function(pair) return string.char(tonumber(pair,16)) end)))
+ local img=make("ImageLabel",badge,{Image=getcustomasset(file),Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Active=false})
+ local logo=img:Clone()
+ logo.Size=px(36,36) logo.Position=px(16,7) logo.Parent=ui.mark.Parent
+ local function show() ui.mark.Visible=not logo.IsLoaded end
+ logo:GetPropertyChangedSignal("IsLoaded"):Connect(show) show()
+end)
+local index,mode,revision,auto,busy,pending=0,1,0,false,false,nil
+local modes={"Cả hai","Quantum","RealKid","Public"}
+local seen={}
+local function clear()
+ for _,v in ipairs(list:GetChildren()) do if v:IsA("TextButton") then v:Destroy() end end
+ list.CanvasPosition=Vector2.zero
+end
+local running=false
+local join
+local function failed(row,reason)
+ if pending~=row or not screen.Parent then return end
+ pending=nil
+ status.Text=reason
+ local nextRow=row.nextRow
+ local rev=row.rev
+ if nextRow and auto and rev==revision then
+  task.delay(2,function()
+   if screen.Parent and not pending and not running and auto and revision==rev then join(nextRow) end
+  end)
+ end
+end
+join=function(row)
+ if running then status.Text="Dừng nhiệm vụ trước" return end
+ if pending or not screen.Parent then return end
+ if row.t and os.time()-row.t>600 then status.Text="Đã cũ. Nhấn Làm mới." return end
+ pending=row
+ status.Text="Đang vào "..row.id:sub(1,8)
+ seen[row.id]=true
+ task.delay(15,function() failed(row,"Chưa xác nhận chuyển máy") end)
+ local ok,err=pcall(function() tp:TeleportToPlaceInstance(game.PlaceId,row.id,me) end)
+ if not ok then failed(row,tostring(err):sub(1,65)) end
+end
+local failure=tp.TeleportInitFailed:Connect(function(p,result)
+ if p==me and pending then failed(pending,"Vào thất bại: "..result.Name) end
+end)
+screen.Destroying:Connect(function() revision=revision+1 auto=false failure:Disconnect() end)
+local function read(url,key)
+ local req=request or http_request or (syn and syn.request)
+ local raw
+ if req then
+  local r=req({Url=url,Method="GET",Timeout=10})
+  if not r or tonumber(r.StatusCode or 200)~=200 then error("HTTP") end
+  raw=r.Body
+ else raw=game:HttpGet(url) end
+ assert(type(raw)=="string" and #raw<4000000)
+ local d=http:JSONDecode(raw)
+ assert(type(d)=="table" and not d.error)
+ d=d.data or d
+ d=d[key] or d.servers or d
+ assert(type(d)=="table" and (not next(d) or d[1]))
+ return d
+end
+local function collect(tasks,rev,report)
+ local done,errors,closed,byId=0,0,false,{}
+ local pools={Q={},RK={},Public={}}
+ for _,job in ipairs(tasks) do table.insert(pools[job.src],job) end
+ local function worker(pool)
+  while not closed and revision==rev do
+   local job=table.remove(pool)
+   if not job then return end
+   local ok,data=pcall(read,job.url,job.key)
+   if closed or revision~=rev then return end
+   if ok then
+    local now=os.time()
+    for j=1,math.min(#data,2000) do
+     local good,r=pcall(normalize,data[j],game.PlaceId,game.JobId,now,job.src)
+     if good and r then
+      local old=byId[r.id]
+      if not old or first(r,old) then
+       r.label=job.label
+       byId[r.id]=r
+      end
+      if old and old.source~=job.src then byId[r.id].source="Q+RK" end
+     end
+    end
+   else errors=errors+1 end
+   done=done+1
+   if #pool>0 then task.wait(.2) end
+  end
+ end
+ local deadline=os.clock()+(#tasks>4 and 24 or 12)
+ for _,pool in pairs(pools) do
+  for n=1,math.min(2,#pool) do task.spawn(worker,pool) end
+ end
+ while revision==rev and done<#tasks and os.clock()<deadline do
+  report(done,#tasks)
+  task.wait(.1)
+ end
+ closed=true
+ local rows={}
+ for _,r in pairs(byId) do
+  if not r.t or os.time()-r.t<=600 then rows[#rows+1]=r end
+ end
+ table.sort(rows,first)
+ return rows,errors,#tasks-done
+end
+local function requests(index,mode)
+ local urls={}
+ local function add(src,url,d)
+  urls[#urls+1]={src=src,url=url,key=d.Key,label=d.Label}
+ end
+ if mode==4 then
+  add("Public","https://games.roblox.com/v1/games/"..game.PlaceId.."/servers/Public?sortOrder=Asc&limit=100",{Key="public",Label="Public"})
+ else
+  for i,d in ipairs(EVENT_DEFS) do
+   if index==0 or index==i then
+    if mode<=2 then add("Q","https://api.quantumonyx.cc/api/logs/"..d.Key,d) end
+    if mode==1 or mode==3 then
+     for _,name in ipairs(aliases[d.Key]) do
+      add("RK","https://realkidapi.online/api.php?placeId="..game.PlaceId.."&target="..http:UrlEncode(name),d)
+     end
+    end
+   end
+  end
+ end
+ return urls
+end
+local function refresh(trigger)
+ if running then status.Text="Dừng nhiệm vụ trước" return end
 
-local function create(class,parent,props)
-    local object=Instance.new(class)
-    for key,value in pairs(props or {}) do object[key]=value end
-    if parent then object.Parent=parent end
-    return object
+ if busy or pending or not screen.Parent then return end
+ busy=true
+ local rev=revision
+ clear()
+ local ok,rows,errors,late=pcall(function()
+  return collect(requests(index,mode),rev,function(n,total)
+   status.Text="Đang tải "..n.."/"..total.." • "..modes[mode]
+  end)
+ end)
+ if revision~=rev then return end
+ busy=false
+ if not ok then status.Text="Lỗi tải: "..tostring(rows):sub(1,55) return end
+ local summary=#rows.." máy chủ • "..errors.." lỗi • "..late.." quá hạn"
+ status.Text=summary
+ for n=1,math.min(#rows,80) do
+  local r=rows[n]
+  local age=r.t and math.max(0,math.floor(os.time()-r.t)).."s" or "?"
+  control(list,r.source.." • "..r.label.." • "..age.." • "..(r.count or "?").." người\n"..r.id:sub(1,8).."   ›",px(0,0),UDim2.new(1,-6,0,46),function() join(r) end).LayoutOrder=n
+ end
+ if trigger and auto then
+  local chain,last,count=nil,nil,0
+  for _,r in ipairs(rows) do
+   if not seen[r.id] and (r.t or mode==4) then
+    local candidate={id=r.id,t=r.t,rev=rev}
+    if last then last.nextRow=candidate else chain=candidate end
+    last=candidate
+    count=count+1
+    if count==3 then break end
+   end
+  end
+  if chain then join(chain) return end
+  status.Text="Chưa có máy phù hợp • "..errors.." lỗi • "..late.." quá hạn"
+ end
 end
-local function watch(signal,callback)
-    if dead or not signal or type(callback)~="function" then return nil end
-    local ok,connection=pcall(function()
-        return signal:Connect(function(...)
-            local callbackOk,callbackError=pcall(callback,...)
-            if not callbackOk and not dead then
-                setStatus("UI callback error: "..tostring(callbackError))
-            end
-        end)
-    end)
-    if not ok or not connection then return nil end
-    connections[#connections+1]=connection
-    return connection
+local toggle
+local function reset()
+ revision=revision+1 busy=false auto=false toggle.Text="Auto: tắt" clear() status.Text="Nhấn Làm mới"
 end
-local function round(object,radius)
-    return create("UICorner",object,{CornerRadius=typeof(radius)=="UDim" and radius or UDim.new(0,radius or 10)})
-end
-local function border(object,color,alpha,thickness)
-    return create("UIStroke",object,{Color=color or C.line,Transparency=alpha or .5,Thickness=thickness or 1})
-end
-local function box(parent,name,pos,size,color,radius,z)
-    local object=create("Frame",parent,{Name=name,Position=pos,Size=size,BorderSizePixel=0,BackgroundColor3=color or C.base,BackgroundTransparency=color and 0 or 1,ZIndex=z or 1})
-    if radius then round(object,radius) end
-    return object
-end
-local function text(parent,name,value,pos,size,color,fontSize,align,font)
-    return create("TextLabel",parent,{Name=name,BackgroundTransparency=1,Position=pos,Size=size,Text=value,TextColor3=color or C.white,Font=font or Enum.Font.Gotham,TextSize=fontSize or 14,TextXAlignment=align or Enum.TextXAlignment.Center,TextTruncate=Enum.TextTruncate.AtEnd,ZIndex=2})
-end
-local function button(parent,name,pos,size,label,color,fontSize)
-    return create("TextButton",parent,{Name=name,Position=pos,Size=size,BackgroundTransparency=1,BorderSizePixel=0,AutoButtonColor=false,Text=label or "",TextColor3=color or C.white,Font=Enum.Font.GothamBold,TextSize=fontSize or 15,ZIndex=3})
-end
-local function motion(t,style,direction)
-    return TweenInfo.new(t,style or Enum.EasingStyle.Quart,direction or Enum.EasingDirection.Out)
-end
-local quick=motion(.15)
-local slide=motion(.28,Enum.EasingStyle.Quint)
-local function cancel(object)
-    local tween=running[object]
-    if tween then running[object]=nil;pcall(tween.Cancel,tween) end
-end
-local function animate(object,info,goal,finished)
-    if dead or not object or not object.Parent then return end
-    cancel(object)
-    if prefs.reduced then
-        for key,value in pairs(goal) do object[key]=value end
-        if finished then finished() end
-        return
-    end
-    local ok,tween=pcall(TweenService.Create,TweenService,object,info,goal)
-    if not ok or not tween then
-        for key,value in pairs(goal) do object[key]=value end
-        if finished then finished() end
-        return
-    end
-    running[object]=tween
-    local function onCompleted(status)
-        if running[object]~=tween then return end
-        running[object]=nil
-        if not dead and status==Enum.PlaybackState.Completed and finished then finished() end
-    end
-    local connected=pcall(function()
-        tween.Completed:Once(onCompleted)
-    end)
-    if not connected then
-        pcall(function()
-            tween.Completed:Connect(onCompleted)
-        end)
-    end
-    tween:Play()
-end
+local event,source
+event=control(ui.filters,(index==0 and "Tất cả 13" or EVENT_DEFS[index].Label).."  ›",px(9,52),UDim2.new(.59,-12,0,37),function()
 
-local screen=box(gui,"Screen",origin,full)
-local stage=box(screen,"Stage",UDim2.new(.5,0,1,60),px(640,560))
-stage.AnchorPoint=center
-local stageScale=create("UIScale",stage,{Scale=1})
-local twin=box(stage,"Second circle",middle,px(38,38),C.black,40,3)
-twin.AnchorPoint=center;twin.Visible=false
-local main=box(stage,"Main",middle,px(28,28),C.black,nil,2)
-main.AnchorPoint=center
-local corners=round(main,UDim.new(.5,0))
-local tint=box(main,"Glass tint",origin,full,C.base,18)
-tint.Visible=false
-local root=box(main,"Content",origin,full,nil,nil,2)
-root.Visible=false
-local dock=button(screen,"Launcher",UDim2.new(.5,-28,1,-62),px(56,56),"",C.accent,18)
-round(dock,28);border(dock,C.accent,.35,1.4)
+ if running then status.Text="Dừng nhiệm vụ trước" return end
+ if mode==4 then return end
+ index=(index+1)%(#EVENT_DEFS+1) event.Text=(index==0 and "Tất cả 13" or EVENT_DEFS[index].Label).."  ›" reset()
+end,"event")
+event.LayoutOrder=1
+source=control(ui.filters,modes[mode].."  ›",UDim2.new(.59,3,0,52),UDim2.new(.41,-12,0,37),function()
 
-local function makeLogo(parent,pos,size,color,circleMask)
-    local holder=box(parent,"ADZ logo",pos,px(size,size),nil,nil,4)
-    holder.ClipsDescendants=true
-    round(holder,circleMask and UDim.new(.5,0) or UDim.new(.22,0))
-    if logoAsset~="" then
-        create("ImageLabel",holder,{Name="ADZ image",Position=origin,Size=full,BackgroundTransparency=1,Image=logoAsset,ScaleType=circleMask and Enum.ScaleType.Crop or Enum.ScaleType.Fit,ZIndex=4})
-        return holder
-    end
-    -- Text fallback is only for executors that cannot load local assets; it
-    -- deliberately avoids the old standalone “A” glyph.
-    local fallback=text(holder,"ADZ fallback","DZ",origin,full,color,math.max(10,math.floor(size*.34)),Enum.TextXAlignment.Center,Enum.Font.GothamBold)
-    fallback.TextScaled=true
-    return holder
-end
-makeLogo(dock,px(7,7),42,C.accent,true)
+ if running then status.Text="Dừng nhiệm vụ trước" return end
+ mode=mode%4+1 source.Text=modes[mode].."  ›" event.Text=mode==4 and "Máy chủ bất kỳ" or (index==0 and "Tất cả 13" or EVENT_DEFS[index].Label).."  ›" reset()
+end,"source")
+source.LayoutOrder=2
+local refreshButton=control(ui.filters,"Làm mới",px(9,95),UDim2.new(.5,-12,0,37),function() refresh(false) end,"refresh",true)
+refreshButton.LayoutOrder=3
+toggle=control(ui.filters,"Auto: tắt",UDim2.new(.5,3,0,95),UDim2.new(.5,-12,0,37),function()
 
-local nativeBlur,sceneBlur,blurAmount
-do
-    local ok,native=pcall(function()
-        local object=Instance.new("UIBlur")
-        object.Enabled=false
-        object.Strength=Enum.UIBlurStrength.Medium
-        object.Parent=tint
-        return object
-    end)
-    if ok then nativeBlur=native end
-    sceneBlur=create("BlurEffect",nil,{Name="AndepzaiHopBlur",Enabled=false,Size=0})
-    blurAmount=create("NumberValue",tint,{Name="Blur amount",Value=0})
-    local function renderBlur()
-        if dead then return end
-        local amount=math.clamp(blurAmount.Value,0,1)
-        if nativeBlur then nativeBlur.Enabled=amount>0 and not prefs.reduced end
-        if sceneBlur then sceneBlur.Size=16*amount;sceneBlur.Enabled=amount>0 and not nativeBlur end
-    end
-    watch(blurAmount.Changed,renderBlur)
+ if running then status.Text="Dừng nhiệm vụ trước" return end
+ if auto then revision=revision+1 busy=false end
+ auto=not auto toggle.Text=auto and "Auto: 30s" or "Auto: tắt"
+ if auto then refresh(true) end
+end,"auto")
+toggle.LayoutOrder=4
+-- Local Tool activation only. Range and cooldown are UI defaults.
+local selected,weaponButton,combatButton
+local enabled=false
+local bosses={["rip_indra"]=true,["rip_indra True Form"]=true,["Dough King"]=true,Longma=true,Urban=true,Deandre=true,Diablo=true,["Factory Core"]=true,Core=true}
+local function tools()
+ local names={}
+ local found={}
+ for _,folder in pairs({me.Character,me:FindFirstChildOfClass("Backpack")}) do
+  for _,item in ipairs(folder:GetChildren()) do
+   if item:IsA("Tool") and not found[item.Name] then
+    found[item.Name]=item
+    names[#names+1]=item.Name
+   end
+  end
+ end
+ table.sort(names)
+ return names,found
 end
-local function setBlur(enabled,immediate)
-    if dead then return end
-    local target=enabled and 1 or 0
-    if not prefs.blur then target=0 end
-    if immediate or prefs.reduced then blurAmount.Value=target
-    else animate(blurAmount,motion(.22,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut),{Value=target}) end
-    if target>0 and sceneBlur and not nativeBlur then
-        sceneBlur.Parent=game:GetService("Lighting")
-    elseif sceneBlur and target==0 then
-        sceneBlur.Parent=nil
-    end
-end
+weaponButton=control(ui.gear,"Chọn vũ khí ›",px(0,0),UDim2.new(.5,-4,0,44),function()
+ local names,items=tools()
+ if #names==0 then weaponButton.Text="Không có vũ khí" return end
+ selected=names[((table.find(names,selected) or 0)%#names)+1]
+ weaponButton.Text=selected
+ local h=me.Character and me.Character:FindFirstChildOfClass("Humanoid")
+ if h and h.Health>0 then h:EquipTool(items[selected]) end
+end,"blade")
+combatButton=control(ui.gear,"Boss gần: tắt",UDim2.new(.5,4,0,0),UDim2.new(.5,-4,0,44),function()
 
-local rim=border(main,C.cream,.3,1.2)
-local header=box(root,"Header",px(16,8),UDim2.new(1,-32,0,44))
-for index,color in ipairs({rgb(48,209,88),rgb(255,83,81),rgb(255,202,40)}) do
-    local dot=box(header,"Dot"..index,px(4+(index-1)*17,16),px(11,11),color,6)
-    border(dot,C.white,.82,1)
+ if running then status.Text="Dừng nhiệm vụ trước" return end
+ if not enabled and not selected then status.Text="Chọn vũ khí trước" return end
+ enabled=not enabled
+ combatButton.Text=enabled and "Đợi boss" or "Boss gần: tắt"
+end,"boss")
+local function tickBoss()
+ local char=me.Character
+ local root=char and char:FindFirstChild("HumanoidRootPart")
+ local h=char and char:FindFirstChildOfClass("Humanoid")
+ local enemies=workspace:FindFirstChild("Enemies")
+ local tool=char and char:FindFirstChild(selected)
+ if not root or not h or h.Health<=0 or not enemies or pending then combatButton.Text="Đợi boss" return end
+ if not tool or not tool:IsA("Tool") then combatButton.Text="Trang bị "..selected return end
+ for _,mob in ipairs(enemies:GetChildren()) do
+  if bosses[mob.Name] then
+   local part=mob:FindFirstChild("HumanoidRootPart")
+   local life=mob:FindFirstChildOfClass("Humanoid")
+   if part and life and life.Health>0 and (root.Position-part.Position).Magnitude<=12 then
+    combatButton.Text=mob.Name
+    if tool.Enabled then tool:Activate() end
+    return
+   end
+  end
+ end
+ combatButton.Text="Đợi boss"
 end
-makeLogo(header,px(58,4),36,C.accent,false)
-local heading=text(header,"Heading","Andepzai Hop",px(102,0),px(190,44),C.white,21,Enum.TextXAlignment.Left,Enum.Font.GothamBold)
-local windowStrip=box(header,"Window controls",UDim2.new(1,-72,0,4),px(68,34),rgb(255,255,255),17)
-windowStrip.BackgroundTransparency=.9
-local function windowIcon(name,x,offset,color,edge,fallback)
-    local icon=create("ImageButton",windowStrip,{Name=name,Image="rbxassetid://130092761204623",ImageRectSize=Vector2.new(32,32),ImageRectOffset=offset,ImageColor3=color,AnchorPoint=center,Position=px(x+12.5,16.5),Size=px(25,25),AutoButtonColor=false,BackgroundColor3=rgb(255,255,255),BackgroundTransparency=.94,BorderSizePixel=0,ZIndex=4})
-    round(icon,UDim.new(.5,0));border(icon,edge,.55,1.4)
-    local glyph=text(icon,"Fallback",fallback,origin,full,color,20,Enum.TextXAlignment.Center,Enum.Font.GothamBold)
-    glyph.ZIndex=5
-    local function updateGlyph() glyph.Visible=not icon.IsLoaded end
-    watch(icon:GetPropertyChangedSignal("IsLoaded"),updateGlyph);updateGlyph()
-    local press=create("UIScale",icon,{Scale=1})
-    watch(icon.MouseEnter,function() animate(press,quick,{Scale=1.09}) end)
-    watch(icon.MouseLeave,function() animate(press,quick,{Scale=1}) end)
-    watch(icon.Activated,function() animate(press,quick,{Scale=1}) end)
-    return icon
-end
-local hideButton=windowIcon("Hide",6.8,Vector2.new(448,992),C.accent,C.accent,"−")
-local closeButton=windowIcon("Close",38.8,Vector2.new(320,384),C.red,C.red,"×")
-local headerLine=box(root,"Header line",px(20,55),UDim2.new(1,-40,0,1),C.line)
-headerLine.BackgroundTransparency=.45
-
-local view=create("CanvasGroup",root,{Name="Pages",Position=px(5,60),Size=UDim2.new(1,-10,1,-132),BackgroundTransparency=1,GroupTransparency=0,ClipsDescendants=true})
-local pages={}
-local function makePage(name)
-    local page=create("ScrollingFrame",view,{Name=name,Size=full,BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.new(0,0,0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=3,ScrollBarImageColor3=C.muted,ScrollingDirection=Enum.ScrollingDirection.Y})
-    page.Visible=#pages==0
-    create("UIPadding",page,{PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,8),PaddingTop=UDim.new(0,5),PaddingBottom=UDim.new(0,10)})
-    create("UIListLayout",page,{Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder})
-    pages[#pages+1]=page
-    return page
-end
-local function addSection(parent,title,description)
-    local frame=box(parent,title,origin,UDim2.new(1,-4,0,0),C.card,16)
-    frame.AutomaticSize=Enum.AutomaticSize.Y
-    border(frame,C.line,.58,1)
-    create("UIPadding",frame,{PaddingTop=UDim.new(0,10),PaddingBottom=UDim.new(0,10),PaddingLeft=UDim.new(0,10),PaddingRight=UDim.new(0,10)})
-    create("UIListLayout",frame,{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
-    text(frame,"Title",title,origin,UDim2.new(1,0,0,21),C.white,14,Enum.TextXAlignment.Left,Enum.Font.GothamBold).LayoutOrder=1
-    if description and description~="" then
-        local desc=text(frame,"Description",description,origin,UDim2.new(1,0,0,17),C.muted,10,Enum.TextXAlignment.Left)
-        desc.TextWrapped=true;desc.LayoutOrder=2
-    end
-    return frame
-end
-local function addInfo(parent,value)
-    local label=text(parent,"Info",value,origin,UDim2.new(1,0,0,32),rgb(184,184,196),10,Enum.TextXAlignment.Left)
-    label.BackgroundColor3=C.track;label.BackgroundTransparency=0;label.TextWrapped=true;label.LayoutOrder=50
-    round(label,10);create("UIPadding",label,{PaddingLeft=UDim.new(0,9),PaddingRight=UDim.new(0,7)})
-    return label
-end
-local function addActionRow(parent,items)
-    local row=box(parent,"Actions",origin,UDim2.new(1,0,0,35),nil,nil,2)
-    row.LayoutOrder=80
-    local count=#items;local gap=6
-    for index,item in ipairs(items) do
-        local action=button(row,"Action"..index,UDim2.new((index-1)/count,(index-1)*gap/count,0,0),UDim2.new(1/count,-gap*(count-1)/count,1,0),item[1],C.white,10)
-        action.BackgroundColor3=item[3] or C.pill;action.BackgroundTransparency=0
-        round(action,10)
-        local callback=type(item[2])=="function" and item[2] or function()
-            setStatus("Action unavailable")
-        end
-        watch(action.Activated,callback)
-    end
-    return row
-end
-
-redraw=function()
-    for key,control in pairs(controls) do
-        if control.Kind=="Toggle" and control.Button and control.Button.Parent then
-            local on=cfg[key]==true
-            control.Button.Text=on and "ON" or "OFF"
-            control.Button.BackgroundColor3=on and C.green or C.pill
-            control.Button.TextColor3=on and C.black or C.white
-        elseif control.Kind=="Cycle" and control.Button and control.Button.Parent then
-            local value=cfg[key]
-            local shown=control.Formatter and control.Formatter(value) or tostring(value)
-            control.Button.Text=control.Prefix..shown
-        elseif control.Kind=="Stepper" and control.ValueLabel and control.ValueLabel.Parent then
-            control.ValueLabel.Text=tostring(cfg[key])
-        end
-    end
-end
-
-local function addToggle(parent,key,label,description)
-    local row=box(parent,key,origin,UDim2.new(1,0,0,48),C.track,10);row.LayoutOrder=10
-    local title=text(row,"Label",label,px(10,4),UDim2.new(1,-105,0,19),C.white,12,Enum.TextXAlignment.Left,Enum.Font.GothamMedium)
-    local desc=text(row,"Description",description,px(10,25),UDim2.new(1,-105,0,16),C.muted,9,Enum.TextXAlignment.Left)
-    desc.TextTruncate=Enum.TextTruncate.AtEnd
-    local toggle=button(row,"Toggle",UDim2.new(1,-70,.5,-14),px(58,28),"OFF",C.white,10)
-    toggle.BackgroundColor3=C.pill;toggle.BackgroundTransparency=0;round(toggle,9)
-    controls[key]={Kind="Toggle",Button=toggle}
-    watch(toggle.Activated,function()
-        local value=not cfg[key]
-        if value and key=="AutoEventHop" and cfg.EventTarget=="Any Event" then
-            setStatus("Select an event before enabling Auto Event Hop")
-            return
-        end
-        if value and (key=="Yama" or key=="Tushita" or key=="Lever") then
-            for _,other in ipairs({"Yama","Tushita","Lever"}) do if other~=key then stopWorker(other) end end
-        end
-        cfg[key]=value
-        if key=="AutoEventHop" then
-            if value then startHopMonitor() else stopHopMonitor() end
-        end
-        if key=="Yama" or key=="Tushita" or key=="Lever" then
-            if value then startWorker(key) else stopWorker(key) end
-        end
-        if key=="Yama" or key=="Tushita" or key=="Lever" then
-            if jobStatusLabel and jobStatusLabel.Parent then
-                jobStatusLabel.Text=value and ("Job: "..label.." starting") or "Job: idle"
-            end
-        end
-        setStatus(label..(value and " enabled" or " disabled"))
-        if key=="AvoidVisited" then invalidateServerList() end
-        redraw()
-    end)
-end
-local function addCycle(parent,key,label,values,formatter)
-    local row=box(parent,key,origin,UDim2.new(1,0,0,42),C.track,10);row.LayoutOrder=20
-    text(row,"Label",label,px(10,0),UDim2.new(.43,0,1,0),C.white,11,Enum.TextXAlignment.Left,Enum.Font.GothamMedium)
-    local cycle=button(row,"Cycle",UDim2.new(.45,0,0,6),UDim2.new(.55,-10,0,30),"",C.cream,10)
-    cycle.BackgroundColor3=C.pill;cycle.BackgroundTransparency=0;cycle.TextTruncate=Enum.TextTruncate.AtEnd;round(cycle,9)
-    controls[key]={Kind="Cycle",Button=cycle,Prefix=label..": ",Values=values,Formatter=formatter}
-    local function setValue(value)
-        cfg[key]=value
-        if key=="EventTarget" then
-            hopState.CurrentTarget=value
-            if eventByLabel[value] then
-                activeEventTab=value;cfg.HopSource="Quantum Events"
-                if renderEventTabs then renderEventTabs() end
-            end
-        end
-        invalidateServerList();setStatus(label..": "..tostring(formatter and formatter(value) or value));redraw()
-    end
-    watch(cycle.Activated,function()
-        local index=1
-        for i,value in ipairs(values) do if tostring(value)==tostring(cfg[key]) then index=i;break end end
-        index=index%#values+1;setValue(values[index])
-    end)
-end
-local function addStepper(parent,key,label,minValue,maxValue,step)
-    local row=box(parent,key,origin,UDim2.new(1,0,0,42),C.track,10);row.LayoutOrder=21
-    text(row,"Label",label,px(10,0),UDim2.new(.45,0,1,0),C.white,11,Enum.TextXAlignment.Left,Enum.Font.GothamMedium)
-    local minus=button(row,"Minus",UDim2.new(.49,0,0,6),px(30,30),"−",C.white,16);minus.BackgroundColor3=C.pill;minus.BackgroundTransparency=0;round(minus,9)
-    local valueLabel=text(row,"Value",tostring(cfg[key]),UDim2.new(.49,36,0,0),UDim2.new(.22,0,1,0),C.cream,11,Enum.TextXAlignment.Center,Enum.Font.GothamBold)
-    local plus=button(row,"Plus",UDim2.new(1,-40,0,6),px(30,30),"+",C.white,16);plus.BackgroundColor3=C.pill;plus.BackgroundTransparency=0;round(plus,9)
-    controls[key]={Kind="Stepper",ValueLabel=valueLabel}
-    local function change(amount)
-        cfg[key]=math.clamp((tonumber(cfg[key]) or minValue)+amount,minValue,maxValue)
-        if key=="MinPlayers" then cfg.MaxPlayers=math.max(cfg.MaxPlayers,cfg.MinPlayers) end
-        if key=="MaxPlayers" then cfg.MinPlayers=math.min(cfg.MinPlayers,cfg.MaxPlayers) end
-        invalidateServerList();setStatus(label..": "..tostring(cfg[key]));redraw()
-    end
-    watch(minus.Activated,function() change(-step) end);watch(plus.Activated,function() change(step) end)
-end
-
-local serverPage=makePage("Server")
-local eventsPage=makePage("Events")
-local jobsPage=makePage("Jobs")
-local settingsPage=makePage("Settings")
-
-local statusSection=addSection(serverPage,"Current server","Live status and the current JobId.")
-statusLabel=text(statusSection,"Status","Status: Ready",origin,UDim2.new(1,0,0,31),C.white,12,Enum.TextXAlignment.Left,Enum.Font.GothamMedium)
-statusLabel.BackgroundColor3=C.track;statusLabel.BackgroundTransparency=0;statusLabel.LayoutOrder=3;round(statusLabel,10);create("UIPadding",statusLabel,{PaddingLeft=UDim.new(0,12)})
-currentServerLabel=text(statusSection,"Current","Server: loading...",origin,UDim2.new(1,0,0,18),C.muted,10,Enum.TextXAlignment.Left);currentServerLabel.LayoutOrder=4
-
-local actionSection=addSection(serverPage,"Hop controls","Reset for new servers, hop selected/random, rejoin or clear visited history.")
-addActionRow(actionSection,{{"SERVER NEW",resetNewServers,C.blue},{"REFRESH",manualRefresh,C.teal},{"SELECTED",manualHopSelected,C.purple}})
-addActionRow(actionSection,{{"RANDOM",manualRandomHop,rgb(117,73,130)},{"EVENT HOP",manualEventHop,C.teal},{"REJOIN",rejoinCurrent,rgb(92,87,106)}})
-addActionRow(actionSection,{{"CLEAR",function()
-    genv.__ADZ_HOP_VISITED={};table.clear(feedCache);invalidateServerList();setStatus("Visited history and server cache cleared")
-end,rgb(111,76,83)},{"COPY ID",function()
-    local setter=genv.setclipboard or setclipboard
-    if type(setter)=="function" then pcall(setter,game.JobId);setStatus("Current JobId copied") else setStatus("Clipboard unavailable") end
-end,C.blue},{"COPY LIST",function()
-    local setter=genv.setclipboard or setclipboard
-    if type(setter)=="function" then
-        local lines={};for _,server in ipairs(hopState.Servers or {}) do lines[#lines+1]=server.Id end
-        pcall(setter,table.concat(lines,"\n"));setStatus(#lines.." JobId(s) copied")
-    else setStatus("Clipboard unavailable") end
-end,C.blue}})
-
-local listSection=addSection(serverPage,"Server browser","Click a server row to join it immediately.")
-serverListStatus=text(listSection,"List status","No list loaded",origin,UDim2.new(1,0,0,18),C.muted,10,Enum.TextXAlignment.Left);serverListStatus.LayoutOrder=3
-serverListFrame=create("ScrollingFrame",listSection,{Name="Servers",BackgroundColor3=rgb(18,18,22),BorderSizePixel=0,Size=UDim2.new(1,0,0,170),CanvasSize=UDim2.new(0,0,0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=4,ScrollBarImageColor3=C.muted,LayoutOrder=4})
-round(serverListFrame,10);create("UIPadding",serverListFrame,{PaddingTop=UDim.new(0,5),PaddingBottom=UDim.new(0,5),PaddingLeft=UDim.new(0,5),PaddingRight=UDim.new(0,5)});create("UIListLayout",serverListFrame,{Padding=UDim.new(0,5),SortOrder=Enum.SortOrder.LayoutOrder})
-renderServerList=function()
-    if not serverListFrame or not serverListFrame.Parent then return end
-    for _,child in ipairs(serverListFrame:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
-    local list=hopState.Servers or {}
-    if serverListStatus and serverListStatus.Parent then serverListStatus.Text=(#list>0 and (#list.." server(s) • ") or "No server • ")..(hopState.LastError or "ready") end
-    for index,server in ipairs(list) do
-        if index>40 then break end
-        local selected=hopState.Selected and hopState.Selected.Id==server.Id
-        local detail=server.Event and (" • "..server.Event.." "..formatAge(server.Age)) or " • public"
-        local label=string.format("%02d  %d/%d  %s%s",index,server.Players,server.MaxPlayers,selected and "✓ " or "",detail)
-        local row=button(serverListFrame,"Server"..index,origin,UDim2.new(1,-10,0,29),label,selected and C.accent or C.white,10)
-        row.BackgroundColor3=selected and rgb(49,49,56) or rgb(28,28,34);row.BackgroundTransparency=0;row.TextXAlignment=Enum.TextXAlignment.Left;row.LayoutOrder=index;round(row,8);create("UIPadding",row,{PaddingLeft=UDim.new(0,9),PaddingRight=UDim.new(0,5)})
-        watch(row.Activated,function()
-            hopState.Selected=server;setStatus("Joining "..server.Players.." players"..(server.Event and (" • "..server.Event) or ""));renderServerList();task.spawn(function() teleportToServer(server,"clicked server",true) end)
-        end)
-    end
-end
-
-local eventSection=addSection(eventsPage,"Event targets","All 13 QuantumOnyx tabs. Select one to refresh its newest servers.")
-eventTabBar=create("ScrollingFrame",eventSection,{Name="EventTabs",BackgroundColor3=C.track,BorderSizePixel=0,Size=UDim2.new(1,0,0,84),CanvasSize=UDim2.fromOffset(0,0),AutomaticCanvasSize=Enum.AutomaticSize.X,ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=3,ScrollBarImageColor3=C.muted,LayoutOrder=3})
-round(eventTabBar,10);create("UIPadding",eventTabBar,{PaddingLeft=UDim.new(0,5),PaddingRight=UDim.new(0,5),PaddingTop=UDim.new(0,5),PaddingBottom=UDim.new(0,5)});create("UIListLayout",eventTabBar,{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,5),SortOrder=Enum.SortOrder.LayoutOrder})
-renderEventTabs=function()
-    if not eventTabBar or not eventTabBar.Parent then return end
-    for _,child in ipairs(eventTabBar:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
-    table.clear(eventTabButtons)
-    for index,definition in ipairs(EVENT_DEFS) do
-        local selected=activeEventTab==definition.Label
-        local width=math.max(82,#definition.Label*5+22)
-        local tab=button(eventTabBar,"Event"..index,origin,UDim2.fromOffset(width,27),definition.Label,selected and C.accent or C.white,9)
-        tab.BackgroundColor3=selected and rgb(65,57,52) or rgb(45,45,54);tab.BackgroundTransparency=0;tab.LayoutOrder=index;round(tab,8)
-        eventTabButtons[definition.Label]=tab;watch(tab.Activated,function() chooseEventTab(definition.Label,true) end)
-    end
-end
-local feedSection=addSection(eventsPage,"QuantumOnyx feed","Checks the 13 endpoints and rejects stale or full entries before joining.")
-local feedInfo=addInfo(feedSection,"Feed check: not run")
-addActionRow(feedSection,{{"CHECK ALL",function()
-    task.spawn(function()
-        setStatus("Checking QuantumOnyx feeds");local parts={};table.clear(feedCache)
-        for _,definition in ipairs(EVENT_DEFS) do local list,err=fetchQuantum(definition,false);parts[#parts+1]=definition.Label.." "..#list;if err and err~="No fresh server in feed" then parts[#parts]=parts[#parts].." !" end end
-        feedInfo.Text=table.concat(parts,"  •  ");setStatus("Feed check complete • "..#EVENT_DEFS.." endpoints")
-    end)
-end,C.teal},{"CHECK SELECTED",function()
-    local definition=eventByLabel[activeEventTab]
-    if not definition then setStatus("Select an event first");return end
-    task.spawn(function()
-        setStatus("Checking "..definition.Label)
-        feedCache[definition.Key]=nil
-        local list,err=fetchQuantum(definition,false)
-        feedInfo.Text=definition.Label..": "..#list.." server(s)"..(err and (" • "..err) or "")
-        setStatus(definition.Label.." check complete")
-    end)
-end,C.blue},{"HOP EVENT",manualEventHop,C.purple}})
-addInfo(feedSection,"After selecting an event, open Server to view its list. Clicking a row joins it automatically.")
-
-local jobs=addSection(jobsPage,"Automation jobs","Yama, Tushita and Temple helpers remain independent from hopping.")
-jobStatusLabel=addInfo(jobs,"Job: idle")
-jobStatusLabel.LayoutOrder=5
-addToggle(jobs,"Yama","Auto Get Yama","Elite Hunters 0/30, then pull Sealed Katana")
-addToggle(jobs,"Tushita","Auto Get Tushita","Holy Torch, five torches and Longma")
-addToggle(jobs,"Lever","Auto Pull Lever [V4]","Temple of Time lever when the door is ready")
-addToggle(jobs,"AutoHop","Auto Hop when waiting","Hop when the selected job cannot find its target")
-addToggle(jobs,"AutoEventHop","Auto Hop to event feed","Poll one QuantumOnyx event and hop to its newest server")
-addActionRow(jobs,{{"STOP ALL JOBS",stopAllAutomation,C.red},{"REFRESH SERVER",manualRefresh,C.blue}})
-
-local sourceSection=addSection(settingsPage,"Hop source and filters","Tap a value to cycle it. Public servers use pagination; event servers use age and player filters.")
-sourceControl=addCycle(sourceSection,"HopSource","Source",{"Auto","Public Servers","Quantum Events"})
-eventControl=addCycle(sourceSection,"EventTarget","Target",(function() local values={"Any Event"};for _,definition in ipairs(EVENT_DEFS) do values[#values+1]=definition.Label end;return values end)())
-sortControl=addCycle(sourceSection,"SortMode","Sort",{"Lowest Players","Newest Event","Random"})
-addCycle(sourceSection,"FeedMaxAge","Feed age",{60,300,600,900,1800},function(value) return formatAge(value) end)
-addCycle(sourceSection,"AutoInterval","Auto interval",{15,30,60,120},function(value) return tostring(value).."s" end)
-addCycle(sourceSection,"RefreshPages","Public pages",{1,3,5,10},function(value) return tostring(value).." page(s)" end)
-addToggle(sourceSection,"AvoidVisited","Avoid visited servers","Keep a short JobId history and skip those servers")
-addStepper(sourceSection,"MinPlayers","Minimum players",0,11,1);addStepper(sourceSection,"MaxPlayers","Maximum players",1,12,1)
-local sessionSection=addSection(settingsPage,"Session and cleanup","Utilities for the current Roblox server.")
-addInfo(sessionSection,"JobId: "..string.sub(tostring(game.JobId),1,18).."...")
-addActionRow(sessionSection,{{"COPY JOB ID",function() local setter=genv.setclipboard or setclipboard;if type(setter)=="function" then pcall(setter,game.JobId);setStatus("JobId copied") else setStatus("Clipboard unavailable") end end,C.blue},{"COPY LIST",function() local setter=genv.setclipboard or setclipboard;if type(setter)=="function" then local lines={};for _,server in ipairs(hopState.Servers or {}) do lines[#lines+1]=server.Id end;pcall(setter,table.concat(lines,"\n"));setStatus(#lines.." JobId(s) copied") else setStatus("Clipboard unavailable") end end,C.blue}})
-addActionRow(sessionSection,{{"RESET FILTERS",resetHopFilters,C.purple},{"DESTROY HUB",function() if type(genv.__ADZ_HOP_DESTROY)=="function" then genv.__ADZ_HOP_DESTROY() end end,C.red}})
-
-local bar=box(root,"Bottom tabs",UDim2.new(.5,0,1,-16),px(480,58),C.card,20);bar.AnchorPoint=Vector2.new(.5,1);border(bar,C.line,.55,1)
-local rail=box(bar,"Tab rail",px(5,5),UDim2.new(1,-10,1,-10));local titles={"Server","Events","Jobs","Settings"};local slot=rel(1/#titles,1);local indicator=box(rail,"Indicator",origin,slot);local lens=box(indicator,"Lens",middle,full,C.pill,17);lens.AnchorPoint=center;lens.BackgroundTransparency=.08;local lensBorder=border(lens,C.cream,.62,1.2)
-local function stretchLens(held)
-    local wide=held and not prefs.reduced
-    animate(lens,motion(.23,Enum.EasingStyle.Back),{Size=wide and UDim2.new(1,10,1,6) or full,BackgroundTransparency=wide and .19 or .08})
-    animate(lensBorder,quick,{Transparency=wide and .18 or .62})
-end
-local tabs,tabLabels,icons,tabScales={}, {}, {}, {}
-local function tabIcon(parent,index)
-    local icon=box(parent,"Icon",UDim2.new(.5,-9,0,3),px(18,18));local parts={}
-    local function line(x,y,w,h,angle)
-        local part=box(icon,"Icon stroke",px(x,y),px(w,h),C.muted,2);part.AnchorPoint=center;part.Rotation=angle or 0;parts[#parts+1]=part
-    end
-    if index==1 then for y=3,15,6 do line(2,y,3,3);line(12,y,12,2) end
-    elseif index==2 then for x=4,14,10 do line(x,4,7,7);line(x,14,7,7) end
-    elseif index==3 then line(5,6,10,2,42);line(5,12,10,2,-42);line(14,15,8,2)
-    else for i=1,3 do local y=6*i-3;line(9,y,18,2);line(i==2 and 13 or 5,y,5,5) end end
-    return parts
-end
-local function tabPosition(index) return rel((index-1)/#titles,0) end
-local function tintTab(index,preview)
-    local color=index==(preview or current) and C.accent or C.muted
-    tabs[index].TextColor3=color;tabLabels[index].TextColor3=color
-    for _,part in ipairs(icons[index]) do part.BackgroundColor3=color end
-end
-for index,title in ipairs(titles) do
-    local tab=button(rail,"Tab"..index,tabPosition(index),slot,"",C.muted,12);tabs[index]=tab
-    tabLabels[index]=text(tab,"Label",title,px(0,24),UDim2.new(1,0,0,18),C.muted,12,nil,Enum.Font.GothamBold)
-    icons[index]=tabIcon(tab,index);tabScales[index]=create("UIScale",tab,{Scale=1});tintTab(index)
-    watch(tab.MouseEnter,function() animate(tabScales[index],quick,{Scale=1.06}) end)
-    watch(tab.MouseLeave,function() animate(tabScales[index],quick,{Scale=1}) end)
-    watch(tab.InputBegan,function(input) if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then stretchLens(true) end end)
-    watch(tab.InputEnded,function(input) if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then stretchLens(false) end end)
-    watch(tab.Activated,function() Hub.SelectTab(index) end)
-end
-local function setPage(index)
-    if dead or not pages[index] or index==current then return end
-    local previous=current
-    local oldPage=pages[previous]
-    local newPage=pages[index]
-    current=index
-    newPage.Visible=true
-    newPage.Position=px(index>previous and 18 or -18,0)
-    animate(oldPage,slide,{Position=px(index>previous and -18 or 18,0)},function() oldPage.Visible=false;oldPage.Position=origin end)
-    animate(newPage,slide,{Position=origin})
-    for i=1,#pages do tintTab(i) end
-    animate(indicator,slide,{Position=tabPosition(index)})
-    stretchLens(false)
-end
-function Hub.SelectTab(index) setPage(index) end
-
--- Match the reference UI's horizontal page movement: drag left/right on a
--- page to preview the neighbour, then commit only after a meaningful swipe.
-local swipe
-local mouseInput=Enum.UserInputType.MouseButton1
-local touchInput=Enum.UserInputType.Touch
-local function ownsSwipeInput(input,session)
-    return input==session.input or (session.input.UserInputType==mouseInput and input.UserInputType==Enum.UserInputType.MouseMovement)
-end
-cancelSwipe=function()
-    local session=swipe
-    swipe=nil
-    if not session or dead then return end
-    if session.next and pages[session.next] then pages[session.next].Visible=false;pages[session.next].Position=origin end
-    if pages[current] then pages[current].Position=origin end
-    cancel(indicator);indicator.Position=tabPosition(current);stretchLens(false)
-end
-local function beginSwipe(input)
-    if dead or drag or modal or state~="open" or swipe then return end
-    if input.UserInputType~=mouseInput and input.UserInputType~=touchInput then return end
-    swipe={input=input,x0=input.Position.X,y0=input.Position.Y,locked=false,shown=0,next=nil}
-end
-local function followSwipe(input)
-    local session=swipe
-    if not session or dead or not ownsSwipeInput(input,session) then return end
-    local dx=input.Position.X-session.x0
-    local dy=input.Position.Y-session.y0
-    if not session.locked then
-        if math.abs(dx)<10 and math.abs(dy)<10 then return end
-        if math.abs(dx)<=math.abs(dy)*1.2 then swipe=nil;return end
-        session.locked=true;stretchLens(true)
-    end
-    local nextIndex=dx<0 and current+1 or current-1
-    if not pages[nextIndex] then
-        pages[current].Position=px(math.clamp(dx*.25,-36,36),0)
-        return
-    end
-    local width=math.max(1,view.AbsoluteSize.X)
-    local shown=math.clamp(dx,-width,width)
-    local progress=math.clamp(math.abs(shown)/width,0,1)
-    session.next=nextIndex;session.shown=shown
-    pages[current].Position=px(shown,0)
-    pages[nextIndex].Visible=true
-    pages[nextIndex].Position=px(shown+(dx<0 and width or -width),0)
-    indicator.Position=rel((current-1+progress*(nextIndex-current))/#titles,0)
-end
-local function finishSwipe(aborted)
-    local session=swipe
-    swipe=nil
-    if not session or dead or not session.locked then return end
-    stretchLens(false)
-    local width=math.max(1,view.AbsoluteSize.X)
-    local nextIndex=session.next
-    if nextIndex and not aborted and math.abs(session.shown)>width*.28 then
-        setPage(nextIndex)
-    else
-        local oldPage=pages[current]
-        animate(oldPage,slide,{Position=origin})
-        if nextIndex and pages[nextIndex] then
-            local neighbour=pages[nextIndex]
-            animate(neighbour,slide,{Position=px(session.shown<0 and width or -width,0)},function() neighbour.Visible=false;neighbour.Position=origin end)
-        end
-        animate(indicator,slide,{Position=tabPosition(current)})
-    end
-end
-watch(view.InputBegan,beginSwipe)
-for _,page in ipairs(pages) do watch(page.InputBegan,beginSwipe) end
-watch(UIS.InputChanged,followSwipe)
-watch(UIS.InputEnded,function(input)
-    if swipe and (input==swipe.input or (swipe.input.UserInputType==mouseInput and input.UserInputType==mouseInput)) then
-        finishSwipe(input.UserInputState==Enum.UserInputState.Cancel)
-    end
+task.spawn(function()
+ while screen.Parent do
+  if enabled and not pcall(tickBoss) then enabled=false combatButton.Text="Boss: lỗi" end
+  task.wait(.4)
+ end
 end)
 
-local function constrainWindow(x,y)
-    local size=screen.AbsoluteSize
-    local sx=math.clamp(x,(640*stageScale.Scale/2+8)/math.max(size.X,1),1-(640*stageScale.Scale/2+8)/math.max(size.X,1))
-    local sy=math.clamp(y,(560*stageScale.Scale/2+8)/math.max(size.Y,1),1-(560*stageScale.Scale/2+8)/math.max(size.Y,1))
-    windowPosition=rel(sx,sy)
-    if state=="open" then stage.Position=windowPosition end
+-- Quest names and checks: andepzai_hop.lua, 01_RealKidHub, 09_RealKidHop,
+-- Banana hub and the 650739-byte Lua in the supplied archive. Build unknown.
+local jobs={"V2 → V3","Gạt cần","Yama","Tushita","CDK","Soul Guitar"}
+local choice,epoch=1,0
+local start
+local sea2=game.PlaceId==4442272183 or game.PlaceId==79091703265657
+local sea3=game.PlaceId==7449423635 or game.PlaceId==100117331123089
+local function stopJob(msg)
+ epoch=epoch+1
+ running=false
+ start.Text="Bắt đầu"
+ status.Text=msg
+ local h=me.Character and me.Character:FindFirstChildOfClass("Humanoid")
+ if h then h:Move(Vector3.zero) end
 end
-local grip=button(header,"Drag window",origin,UDim2.new(1,-76,1,0),"",C.white,1)
-grip.Selectable=false
-watch(grip.InputBegan,function(input)
-    if dead or modal or state~="open" then return end
-    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
-        drag={input=input,x=input.Position.X,y=input.Position.Y,sx=windowPosition.X.Scale,sy=windowPosition.Y.Scale}
+local function worker(token,job)
+ local timers,inventory,steps={},{},{}
+ local function active()
+  return running and token==epoch and screen.Parent and not pending
+ end
+ local function check()
+  if not active() then error("Đã dừng",0) end
+ end
+ local function due(key,seconds)
+  if timers[key] and os.clock()<timers[key] then return false end
+  timers[key]=os.clock()+seconds
+  return true
+ end
+ local function call(...)
+  check()
+  local result=game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer(...)
+  check()
+  return result
+ end
+ local function once(key,delay,...)
+  if due(key,delay) then call(...) end
+ end
+ local function held(name)
+  local bag=me:FindFirstChildOfClass("Backpack")
+  return me.Character:FindFirstChild(name) or (bag and bag:FindFirstChild(name))
+ end
+ local function has(name) return inventory[name] or held(name) end
+ local function equip(name)
+  local item=name and held(name)
+  if not item or not item:IsA("Tool") then return end
+  if item.Parent~=me.Character then me.Character.Humanoid:EquipTool(item) end
+  return item
+ end
+ local function near(pos,range)
+  local c=me.Character
+  if (c.HumanoidRootPart.Position-pos).Magnitude<=range then return true end
+  c.Humanoid:MoveTo(pos)
+  return false
+ end
+ local function fight(names,avoid)
+  local enemies=workspace:FindFirstChild("Enemies")
+  if not enemies then return "Đợi tải quái" end
+  local best,dist=nil,math.huge
+  for _,m in ipairs(enemies:GetChildren()) do
+   local h=m:FindFirstChildOfClass("Humanoid")
+   local p=m:FindFirstChild("HumanoidRootPart")
+   if p and h and h.Health>0 and (type(names)=="function" and names(m) or type(names)=="table" and names[m.Name]) then
+    local d=(p.Position-me.Character.HumanoidRootPart.Position).Magnitude
+    if d<dist then best,dist=m,d end
+   end
+  end
+  if not best then return nil end
+  if not near(best.HumanoidRootPart.Position,avoid and 3 or 8) then return "Đang tới "..best.Name end
+  if avoid then return "Đang nhận sát thương từ "..best.Name end
+  local weapon=equip(selected)
+  if not weapon then return "Chọn vũ khí đang có trong túi" end
+  if weapon.Enabled then weapon:Activate() end
+  return "Đang đánh "..best.Name
+ end
+ local function interact(obj,label)
+  if not obj then return "Chưa thấy "..label end
+  local p=obj:IsA("ProximityPrompt") and obj or obj:FindFirstChildWhichIsA("ProximityPrompt",true)
+  local click=obj:IsA("ClickDetector") and obj or obj:FindFirstChildWhichIsA("ClickDetector",true)
+  local part=(p or click or obj):FindFirstAncestorWhichIsA("BasePart") or (obj:IsA("BasePart") and obj) or obj:FindFirstChildWhichIsA("BasePart",true)
+  if not part then return "Thiếu vị trí "..label end
+  if not near(part.Position,math.min(5,p and p.MaxActivationDistance or 5)) then return "Tới "..label end
+  if p and p.Enabled then
+   p:InputHoldBegin()
+   task.wait(p.HoldDuration+.1)
+   p:InputHoldEnd()
+   check()
+  elseif click and type(fireclickdetector)=="function" then fireclickdetector(click)
+  else return "Cần tương tác tay: "..label end
+  return "Đã tương tác "..label,true
+ end
+ local function travel(key)
+  once(key,25,key)
+  return "Đợi chuyển Sea • mở lại script khi tới"
+ end
+ local function race()
+  local v3=tonumber(call("Wenlocktoad","1"))
+  if v3==-2 then return true end
+  if not sea2 then
+   if sea3 and (v3==0 or v3==1 or v3==2 or v3==-1) then return false,travel("TravelDressrosa") end
+   return false,"Chưa xác nhận V3 • cần kiểm tra tại Sea 2"
+  end
+  local v2=tonumber(call("Alchemist","1"))
+  if v2==0 then once("v2",8,"Alchemist","2") return false,"Nhận nhiệm vụ V2" end
+  if v2==1 then
+   for i=1,2 do
+    local f=workspace:FindFirstChild("Flower"..i)
+    if not held("Flower "..i) and f and f.Transparency<1 then
+     near(f.Position,1) return false,"Nhặt Flower "..i
     end
-end)
-watch(UIS.InputChanged,function(input)
-    if not drag or dead then return end
-    if input==drag.input or input.UserInputType==Enum.UserInputType.MouseMovement then
-        local size=screen.AbsoluteSize
-        constrainWindow(drag.sx+(input.Position.X-drag.x)/math.max(size.X,1),drag.sy+(input.Position.Y-drag.y)/math.max(size.Y,1))
+   end
+   if not held("Flower 3") then return false,fight({["Swan Pirate"]=true}) or "Đợi Swan Pirate" end
+   return false,"Đợi hoa đỏ hoặc xanh xuất hiện"
+  end
+  if v2==2 then once("submit2",12,"Alchemist","3") return false,"Đang nộp hoa V2" end
+  if v2~=-2 then return false,"Chưa đủ điều kiện V2 • "..tostring(v2) end
+  if v3==0 then once("v3",8,"Wenlocktoad","2") return false,"Nhận nhiệm vụ V3" end
+  if v3==1 or v3==2 then
+   if v3==2 then once("submit3",12,"Wenlocktoad","3") return false,"Đang nộp nhiệm vụ V3" end
+   local raceName=me.Data.Race.Value
+   if raceName=="Human" then return false,fight({Diamond=true,Jeremy=true,Fajita=true}) or "Tìm Diamond, Jeremy, Fajita" end
+   if raceName=="Mink" then
+    local chest=workspace:FindFirstChild("Chest1") or workspace:FindFirstChild("Chest2") or workspace:FindFirstChild("Chest3")
+    if chest and chest:IsA("BasePart") then near(chest.Position,1) return false,"Đang tới rương" end
+   end
+   return false,"Cần hoàn thành thử thách V3: "..raceName
+  end
+  return false,"Chưa nhận được nhiệm vụ V3 • "..tostring(v3)
+ end
+ local function lever()
+  local stage=tonumber(call("RaceV4Progress","Check"))
+  local action=({[1]="Begin",[2]="Teleport",[3]="Continue"})[stage]
+  if action then once(action,8,"RaceV4Progress",action) return "Temple • "..action end
+  local map=workspace.Map
+  local temple=map:FindFirstChild("Temple of Time") or map:FindFirstChild("TempleOfTime")
+  if not temple then return "Chưa tải Temple of Time • kiểm tra Blue Gear" end
+  local msg,hit=interact(temple:FindFirstChild("LeverPrompt",true) or temple:FindFirstChild("Lever",true),"cần gạt")
+  if hit then stopJob("Đã tương tác • kiểm tra cần trong game") end
+  return msg
+ end
+ local function yama()
+  local n=tonumber(call("EliteHunter","Progress"))
+  if not n then return "Không đọc được EliteHunter" end
+  if n>=30 then
+   local katana=workspace:FindFirstChild("SealedKatana",true)
+   if not katana then near(Vector3.new(5251.9,17.2,453.6),5) return "Tới thác Yama" end
+   return interact(katana,"Sealed Katana")
+  end
+  once("elite",15,"EliteHunter")
+  return n.."/30 • "..(fight({Diablo=true,Deandre=true,Urban=true}) or "Đợi Elite Hunter")
+ end
+ local function tushita()
+  local p=call("TushitaProgress")
+  if type(p)~="table" then return "Không đọc được TushitaProgress" end
+  if p.OpenedDoor then return fight({Longma=true}) or "Đợi Longma" end
+  if equip("Holy Torch") then
+   if type(p.Torches)~="table" then return "Thiếu trạng thái đuốc" end
+   for i=1,5 do
+    if not p.Torches[i] then call("TushitaProgress","Torch",i) return "Thắp đuốc "..i.."/5" end
+   end
+   return "Đợi cửa Longma mở"
+  end
+  local enemies=workspace.Enemies
+  if not (enemies:FindFirstChild("rip_indra") or enemies:FindFirstChild("rip_indra True Form")) then return "Đợi Rip Indra" end
+  local w=workspace.Map:FindFirstChild("Waterfall",true)
+  local box=w and w:FindFirstChild("Hitbox",true)
+  near(box and box.Position or Vector3.new(5713.5,38.4,255.2),1)
+  return "Đến thác lấy Holy Torch"
+ end
+ local function cdk()
+  if not has("Yama") then return yama() end
+  if not has("Tushita") then return tushita() end
+  for _,name in ipairs({"Yama","Tushita"}) do
+   local item=inventory[name]
+   if item and tonumber(item.Mastery) and tonumber(item.Mastery)<350 then return name.." • cần luyện đủ 350 mastery" end
+  end
+  local p=call("CDKQuest","Progress")
+  if type(p)~="table" then return "Không đọc được CDKQuest" end
+  local good,evil=tonumber(p.Good),tonumber(p.Evil)
+  if not good or not evil then return "Thiếu Good/Evil" end
+  if good==3 and evil==3 then
+   return fight({["Cursed Skeleton Boss"]=true}) or (function() once("boss",15,"CDKQuest","StartTrial","Boss") return "Đợi Cursed Skeleton Boss" end)()
+  end
+  local side=(good<0 or evil==3) and "Good" or "Evil"
+  local stage=side=="Good" and good or evil
+  if p.Finished==nil then once("door",15,"CDKQuest","OpenDoor") return "Kiểm tra cửa CDK" end
+  if stage>=0 then once("trial",10,"CDKQuest","StartTrial",side) return "Bắt đầu "..side end
+  if side=="Evil" then
+   if stage==-3 then return fight({["Forest Pirate"]=true},true) or "Tìm Forest Pirate" end
+   if stage==-4 then return fight(function(m) return m:FindFirstChild("HazeESP") end) or "Tìm quái có HazeESP" end
+   if stage==-5 then
+    if workspace.Map:FindFirstChild("HellDimension") then return fight({["Reborn Skeleton"]=true,["Living Zombie"]=true,["Demonic Soul"]=true,["Posessed Mummy"]=true}) or "Thắp đuốc Hell Dimension" end
+    return fight({["Soul Reaper"]=true},true) or "Cần triệu hồi Soul Reaper"
+   end
+  elseif stage==-3 then
+   local ports={Vector3.new(-4602.51,16.45,-2881),Vector3.new(-9530.76,7.25,-8375.51),Vector3.new(4001.19,10.09,-2654.86)}
+   local k=steps.port or 1
+   if near(ports[k],5) then
+    for _,npc in ipairs(workspace.NPCs:GetChildren()) do
+     if npc.Name=="Luxury Boat Dealer" and (npc:GetPivot().Position-ports[k]).Magnitude<35 then
+      call("CDKQuest","BoatQuest",npc,"Check") call("CDKQuest","BoatQuest",npc)
+      steps.port=k%3+1 break
+     end
     end
-end)
-watch(UIS.InputEnded,function(input) if drag and (input==drag.input or input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch) then drag=nil end end)
+   end
+   return "Luxury Boat Dealer "..k.."/3"
+  elseif stage==-4 then return "Đợi Pirate Raid tại Castle on the Sea"
+  elseif stage==-5 then return fight({["Cake Queen"]=true}) or "Kiểm tra Heaven Dimension và đuốc" end
+  return "CDK "..side.." • "..stage
+ end
+ local function guitar()
+  local p=call("GuitarPuzzleProgress","Check")
+  if p==nil then
+   if near(Vector3.new(-8655.0166,141.3167,6160.0225),6) and due("pray",20) then
+    call("gravestoneEvent",2) call("gravestoneEvent",2,true)
+   end
+   return "Đến bia mộ • cần Full Moon"
+  end
+  if type(p)~="table" then return "Không đọc được GuitarPuzzleProgress" end
+  local castle=workspace.Map:FindFirstChild("Haunted Castle")
+  if not castle then return "Cần tới Haunted Castle" end
+  if p.Swamp==false then return fight({["Living Zombie"]=true}) or "Đầm lầy • cần hạ đồng thời sáu zombie" end
+  if p.Gravestones==false then
+   for i=7,1,-1 do
+    local side=(i==1 or i==2 or i==4) and "Right" or "Left"
+    local part=castle["Placard"..i][side]
+    if tostring(part.Indicator.BrickColor)~="Pearl" then return interact(part,"Bia "..i.." "..side) end
+   end
+   return "Đợi xác nhận bia mộ"
+  end
+  if p.Ghost==false then
+   once("ghost",8,"GuitarPuzzleProgress","Ghost")
+   once("ghost2",8,"GuitarPuzzleProgress","Ghost",true)
+   return "Gặp Ghost"
+  end
+  if p.Trophies==false then
+   local mapping={[1]=1,[3]=2,[4]=3,[7]=4,[10]=5}
+   for i=1,10 do
+    local segment=castle.Tablet["Segment"..i]
+    local angle=mapping[i] and castle.Trophies.Quest["Trophy"..mapping[i]].Handle.Rotation.Z or 0
+    if math.abs((segment.Line.Rotation.Z-angle+180)%360-180)>1 then return interact(segment,"Bảng "..i) end
+   end
+   return "Đợi xác nhận bảng"
+  end
+  if p.Pipes==false then
+   local order={3,4,4,4,6,6,6,8,10,10,10}
+   local k=steps.pipe or 1
+   if not order[k] then return "Kiểm tra màu sàn • mẫu ban đầu có thể khác" end
+   local msg,hit=interact(castle["Lab Puzzle"].ColorFloor.Model["Part"..order[k]],"Sàn "..k.."/11")
+   if hit then steps.pipe=k+1 end
+   return msg
+  end
+  if p.Swamp and p.Gravestones and p.Ghost and p.Trophies and p.Pipes then
+   if due("buy",20) then call("soulGuitarBuy",true) call("soulGuitarBuy") end
+   return "Đợi Guitar • kiểm tra nguyên liệu"
+  end
+  return "Thiếu dữ liệu câu đố"
+ end
+ local function tick()
+  local c=me.Character
+  if not c or not c:FindFirstChild("HumanoidRootPart") or not c:FindFirstChild("Humanoid") or c.Humanoid.Health<=0 then return "Đợi hồi sinh" end
+  if job<=2 then
+   local ready,msg=race()
+   if not ready then return msg end
+   if job==1 then stopJob("Đã xác nhận V3") return end
+  end
+  if not sea3 then
+   if sea2 then return travel("TravelZou") end
+   return "Cần Sea 2 hoặc Sea 3"
+  end
+  if job==2 then return lever() end
+  if due("inventory",6) then
+   local items=call("getInventory")
+   if type(items)~="table" then timers.inventory=nil return "Chưa đọc được kho đồ" end
+   inventory={}
+   for _,item in pairs(items) do
+    if type(item)=="table" and item.Name then inventory[item.Name]=item end
+   end
+  end
+  local target=({[3]="Yama",[4]="Tushita",[5]="Cursed Dual Katana",[6]="Soul Guitar"})[job]
+  if has(target) or (job==6 and has("Skull Guitar")) then stopJob("Đã có "..target) return end
+  return ({[3]=yama,[4]=tushita,[5]=cdk,[6]=guitar})[job]()
+ end
+ while active() do
+  local ok,msg=pcall(tick)
+  if not active() then return end
+  if not ok then stopJob("Lỗi "..jobs[job].." • "..tostring(msg):sub(-63)) return end
+  status.Text=msg or jobs[job]
+  task.wait(job<=2 and 3 or 1.2)
+ end
+end
+local cards={}
+local function paint()
+ for n,b in ipairs(cards) do
+  b.TextColor3=n==choice and Color3.fromRGB(255,211,74) or Color3.fromRGB(235,240,249)
+  b.BackgroundTransparency=n==choice and .03 or .52
+  b.Text=(n==choice and "• " or "")..jobs[n]
+ end
+end
+for i,label in ipairs(jobs) do
+ local n=i
+ local card=control(ui.grid,label,px(0,0),px(1,1),function()
+  if running then status.Text="Dừng nhiệm vụ hiện tại trước" return end
+  choice=n paint()
+  status.Text="Đã chọn "..jobs[n]
+ end,({"race","lever","blade","torch","dual","music"})[i])
+ card.LayoutOrder=n
+ cards[n]=card
+end
+paint()
+ui.resize()
+start=control(ui.quest,"Bắt đầu",UDim2.new(0,0,1,-44),UDim2.new(1,0,0,44),function()
+ if running then stopJob("Đã dừng") return end
+ if pending then return end
+ reset()
+ enabled=false combatButton.Text="Boss gần: tắt"
+ running=true epoch=epoch+1 start.Text="Dừng"
+ status.Text="Kiểm tra "..jobs[choice]
+ task.spawn(worker,epoch,choice)
+end,"play",true)
 
-local function stopMotion(fade)
-    if stopIntro then stopIntro() end
-    for object in pairs(running) do cancel(object) end
-    cancelSwipe();rim.Enabled=true
-    if fade and root.Visible then
-        setBlur(false)
-        animate(view,motion(.12),{GroupTransparency=1},function() root.Visible=false end)
-    else root.Visible=false end
-end
-local function reveal()
-    state="open";root.Position=px(0,8);root.Visible=true;view.GroupTransparency=1;stage.Position=windowPosition
-    main.BackgroundTransparency=prefs.transparency/100;tint.Visible=true;tint.BackgroundTransparency=prefs.transparency/100
-    setBlur(true);animate(root,slide,{Position=origin});animate(view,motion(.22),{GroupTransparency=0})
-end
-local function expand()
-    rim.Enabled=true
-    animate(corners,motion(.38,Enum.EasingStyle.Quint),{CornerRadius=UDim.new(0,18)})
-    animate(main,motion(.38,Enum.EasingStyle.Quint),{Size=full,Position=middle,BackgroundColor3=C.base,BackgroundTransparency=prefs.transparency/100},reveal)
-end
-local function intro()
-    local fx=box(stage,"Intro",origin,full);local clock=create("NumberValue",fx,{Value=0})
-    local pieces={}
-    for index=1,14 do
-        local part=box(fx,"Intro piece",middle,px(4,4),C.black,4);part.AnchorPoint=center;pieces[index]=part
-    end
-    local function draw(value)
-        local angle=value*math.pi*2
-        for index,part in ipairs(pieces) do
-            local a=angle+(index/#pieces)*math.pi*2
-            local radius=22-12*value
-            part.Position=UDim2.new(.5,math.cos(a)*radius,.5,math.sin(a)*radius)
-            part.Size=px(3+index/3,3+index/3)
-        end
-    end
-    watch(clock.Changed,function() draw(clock.Value) end)
-    stopIntro=function() cancel(clock);if fx then fx:Destroy() end;stopIntro=nil end
-    animate(main,motion(.35,Enum.EasingStyle.Cubic),{Size=px(38,38)})
-    animate(stage,motion(.43,Enum.EasingStyle.Cubic),{Position=middle},function()
-        animate(clock,motion(.75,Enum.EasingStyle.Linear),{Value=1},function()
-            stopIntro();twin.Visible=false;main.Position=middle;animate(main,motion(.18),{Size=px(210,54)},expand)
-        end)
-    end)
-end
-function Hub.Hide()
-    if dead or modal or state=="hidden" or state=="hiding" then return end
-    state="hiding";stopMotion(true);setBlur(false,true);tint.Visible=false
-    animate(stage,motion(.32,Enum.EasingStyle.Cubic,Enum.EasingDirection.InOut),{Position=UDim2.new(.5,0,1,-62)})
-    animate(corners,motion(.3),{CornerRadius=UDim.new(.5,0)})
-    animate(main,motion(.3),{Size=px(56,56),Position=middle,BackgroundColor3=C.black,BackgroundTransparency=.1},function() state="hidden";dock.Visible=true end)
-end
-function Hub.Show()
-    if dead or (state~="hidden" and state~="hiding") then return end
-    dock.Visible=false;state="opening";local rise=motion(.28)
-    animate(corners,rise,{CornerRadius=UDim.new(.5,0)});animate(main,rise,{Size=px(76,76),Position=middle});animate(stage,rise,{Position=windowPosition},expand)
-end
-
-local exitMask=box(main,"Exit confirmation",origin,full,C.black,18,25);exitMask.Visible=false;exitMask.BackgroundTransparency=.35
-local popup=box(exitMask,"Popup",middle,px(320,178),C.card,16,26);popup.AnchorPoint=center;border(popup,C.white,.78,1)
-text(popup,"Question","Tắt Andepzai Hop?",px(10,21),px(300,30),C.white,21,nil,Enum.Font.GothamBold)
-local hint=text(popup,"Hint","Chạy lại script để mở lại giao diện.",px(16,57),px(288,34),C.muted,14);hint.TextWrapped=true
-local no=button(popup,"No",px(16,115),px(136,44),"Không",C.white,16);no.BackgroundColor3=C.line;no.BackgroundTransparency=0;round(no,10)
-local yes=button(popup,"Yes",px(168,115),px(136,44),"Tắt",C.white,16);yes.BackgroundColor3=rgb(196,48,59);yes.BackgroundTransparency=0;round(yes,10)
-local function closePermanently()
-    if dead then return end
-    dead=true;alive=false
-    releaseFlight()
-    for key in pairs(cfg) do cfg[key]=false end
-    for key,thread in pairs(workers) do if type(task.cancel)=="function" then pcall(task.cancel,thread) end;workers[key]=nil end
-    if hopState.Monitor and type(task.cancel)=="function" then pcall(task.cancel,hopState.Monitor) end;hopState.Monitor=nil
-    for _,connection in ipairs(connections) do pcall(connection.Disconnect,connection) end
-    table.clear(connections)
-    for object in pairs(running) do cancel(object) end
-    if sceneBlur then sceneBlur:Destroy() end
-    if gui then pcall(gui.Destroy,gui) end
-    genv.__ADZ_HOP_DESTROY=nil
-end
-local function askClose()
-    if dead or modal or state~="open" then return end
-    modal=true;root.Interactable=false;exitMask.Visible=true;exitMask.BackgroundTransparency=1;popup.Position=UDim2.new(.5,0,.5,14)
-    animate(exitMask,quick,{BackgroundTransparency=.38});animate(popup,slide,{Position=middle})
-end
-watch(no.Activated,function() modal=false;root.Interactable=true;exitMask.Visible=false end)
-watch(yes.Activated,closePermanently)
-watch(closeButton.Activated,askClose)
-watch(hideButton.Activated,Hub.Hide)
-watch(dock.Activated,Hub.Show)
-
-local function resize()
-    local size=screen.AbsoluteSize
-    if size.X<1 or size.Y<1 then return end
-    stageScale.Scale=math.clamp(math.min((size.X-20)/640,(size.Y-18)/560),.42,1.12)
-    constrainWindow(windowPosition.X.Scale,windowPosition.Y.Scale)
-end
-watch(screen:GetPropertyChangedSignal("AbsoluteSize"),resize)
-resize()
-
-local function destroy()
-    if dead then return end
-    closePermanently()
-    if genv.__ADZ_HOP_DESTROY==destroy then genv.__ADZ_HOP_DESTROY=nil end
-end
-genv.__ADZ_HOP_DESTROY=destroy
-genv.__ADZ_HOP_CONFIG=cfg
-pcall(redraw)
-pcall(renderEventTabs)
-pcall(renderServerList)
-pcall(updateCurrentServer)
-if cfg.AutoEventHop then pcall(startHopMonitor) end
-task.spawn(function() while aliveNow() do updateCurrentServer();task.wait(2) end end)
-windowPosition=UDim2.fromScale(.5,.5)
-local introOk=pcall(intro)
-if not introOk and not dead then
-    for object in pairs(running) do cancel(object) end
-    state="open"
-    dock.Visible=false
-    stage.Position=windowPosition
-    main.Position=middle
-    main.Size=full
-    main.BackgroundTransparency=prefs.transparency/100
-    tint.Visible=true
-    tint.BackgroundTransparency=prefs.transparency/100
-    root.Position=origin
-    root.Visible=true
-    view.GroupTransparency=0
-    rim.Enabled=true
-    setStatus("Ready • animation fallback")
-end
-end
-
+while screen.Parent do task.wait(30) if auto then refresh(true) end end
