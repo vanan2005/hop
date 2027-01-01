@@ -126,8 +126,8 @@ local px=UDim2.fromOffset
 local rgb=Color3.fromRGB
 local screen=make("ScreenGui",gui,{Name="ADZEvents",ResetOnSpawn=false,DisplayOrder=70})
 screen.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
-local preferences={speed=1,size=1,glass=.19}
-local prefsFile="ADZ_Hop_UI_v2.json"
+local preferences={speed=1,size=1,glass=.10}
+local prefsFile="ADZ_Hop_UI_v3.json"
 pcall(function()
  local v=http:JSONDecode(readfile(prefsFile))
  for k,value in pairs(preferences) do
@@ -190,25 +190,25 @@ local function buildUI()
   end
   return base
  end
- local shell=round(box(screen,px(0,0),px(1,1),rgb(255,255,255),preferences.glass),21)
+ local shell=round(box(screen,px(0,0),px(1,1),rgb(7,11,19),preferences.glass),21)
  shell.Visible=false
  make("UIGradient",shell,{Rotation=58,Color=ColorSequence.new(rgb(25,30,41),rgb(9,12,18))})
  local rim=make("UIStroke",shell,{Thickness=1.2,Color=pale,Transparency=.57})
  make("UIGradient",rim,{Rotation=37,Color=ColorSequence.new(rgb(243,246,255),rgb(68,77,98))})
- local light=round(box(shell,px(0,0),U(1,0,1,0),rgb(229,241,255),.87),21)
+ local light=round(box(shell,px(0,0),U(1,0,1,0),rgb(125,164,216),.94),21)
  make("UIGradient",light,{Rotation=64,Color=ColorSequence.new(rgb(166,208,255),rgb(253,248,242)),Transparency=NumberSequence.new(0,1)})
  pcall(function()
   local blur=Instance.new("UIBlur")
   blur.Strength=Enum.UIBlurStrength.Medium
   blur.Enabled=true blur.Parent=shell
  end)
- local shine=round(box(shell,px(0,0),U(1,0,1,0),rgb(255,217,155),.93),21)
+ local shine=round(box(shell,px(0,0),U(1,0,1,0),rgb(255,217,155),.97),21)
  make("UIGradient",shine,{Rotation=124,Transparency=NumberSequence.new(0,1)})
 
  local scale=make("UIScale",shell,{Scale=1})
  local panel=make("CanvasGroup",shell,{Size=U(1,0,1,0),BackgroundTransparency=1,GroupTransparency=1,ZIndex=2})
  local function control(parent,label,pos,size,fn,icon,accent)
-  local o=round(make("TextButton",parent,{Text=label,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=true,TextColor3=accent and ink or pale,BackgroundColor3=accent and gold or rgb(43,50,65),BackgroundTransparency=accent and 0 or .32,BorderSizePixel=0,AutoButtonColor=false}),11)
+  local o=round(make("TextButton",parent,{Text=label,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=true,TextColor3=accent and ink or pale,BackgroundColor3=accent and gold or rgb(35,44,61),BackgroundTransparency=accent and 0 or .08,BorderSizePixel=0,AutoButtonColor=false}),11)
   if icon then
    local g=glyph(o,icon,accent and ink or gold)
    if label=="" and (icon=="hide" or icon=="close") then g.Position=U(.5,-10,.5,-10)
@@ -221,7 +221,7 @@ local function buildUI()
   local stroke=make("UIStroke",o,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=gold,Transparency=1,Thickness=1.4})
   local function press(down)
    ease(stroke,.14,{Transparency=down and .1 or 1})
-   ease(o,.16,{BackgroundColor3=down and (accent and rgb(255,236,161) or rgb(83,93,110)) or (accent and gold or rgb(43,50,65))})
+   ease(o,.16,{BackgroundColor3=down and (accent and rgb(255,236,161) or rgb(76,89,112)) or (accent and gold or rgb(35,44,61))})
   end
   o.MouseButton1Down:Connect(function() press(true) end)
   o.MouseButton1Up:Connect(function() press(false) end)
@@ -294,7 +294,7 @@ local function buildUI()
   serial=serial+1
   if activeTween then activeTween:Cancel() end
  end)
- local rail=round(box(panel,px(8,8),U(0,154,1,-16),rgb(9,13,23),.18),16)
+ local rail=round(box(panel,px(8,8),U(0,154,1,-16),rgb(7,11,19),.04),16)
  title(rail,"ANDEPZAI",px(48,3),px(103,21),15)
  title(rail,"HOP   /   ADZ",px(49,23),px(103,15),10,gold)
  local lights=box(panel,U(0,23,1,-35),px(65,16),ink,1)
@@ -312,7 +312,7 @@ local function buildUI()
  local section=title(panel,"",px(178,6),px(245,28),18)
  local sub=title(panel,"",px(178,33),px(396,17),12,muted)
  local function chip(parent,text,pos,size,color)
-  local frame=round(box(parent,pos,size,color,.82),10)
+  local frame=round(box(parent,pos,size,color,.16),10)
   make("UIStroke",frame,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=color,Transparency=.42,Thickness=1})
   local label=title(frame,text,px(9,0),U(1,-18,1,0),10,color)
   label.TextXAlignment=Enum.TextXAlignment.Center
@@ -349,7 +349,7 @@ local function buildUI()
     if line:IsA("ImageLabel") then line.ImageColor3=i==n and gold or muted end
    end
   end
-  local x,y=wide and 178 or 14,wide and 65 or 110
+  local x,y=wide and 178 or 14,wide and 86 or 110
   pages[n].Position=px(x+8,y)
   ease(pages[n],.22,{Position=px(x,y)})
   ease(bar,.2,{Position=wide and px(0,4+(n-1)*45) or U((n-1)/6,4,0,42)})
@@ -385,16 +385,21 @@ local function buildUI()
   make("UIListLayout",o,{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
   return o
  end
- local filters,results=pane(hop),round(box(hop,px(0,0),px(1,1),rgb(10,15,24),.18),14)
+ local filters,results=pane(hop),round(box(hop,px(0,0),px(1,1),rgb(9,14,24),.04),14)
  local heading=title(results,"Máy chủ phù hợp",px(14,5),U(1,-28,0,28),15)
  local list=scroll(results)
  list.Position=px(10,39) list.Size=U(1,-20,1,-49)
  local empty=title(results,"Chọn sự kiện để tải danh sách hoặc chọn nhanh bên dưới.",px(16,44),U(1,-32,1,-55),14,muted)
  empty.TextWrapped=true
  empty.TextYAlignment=Enum.TextYAlignment.Top
- local detail=round(box(quest,px(0,0),px(1,1),rgb(10,15,24),.16),14)
+ local detail=round(box(quest,px(0,0),px(1,1),rgb(9,14,24),.04),14)
  for _,card in ipairs({filters,results,info,network,jobBox,shortcuts,gear,battle,settings,appearance,detail}) do
-  make("UIStroke",card,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(113,132,163),Transparency=.72,Thickness=1})
+  if card~=results and card~=detail then
+   card.BackgroundColor3=rgb(10,16,27)
+   card.BackgroundTransparency=.06
+   make("UICorner",card,{CornerRadius=UDim.new(0,14)})
+  end
+  make("UIStroke",card,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(113,132,163),Transparency=.62,Thickness=1})
  end
  local function switchFarm(toItems)
   farmView(toItems)
@@ -531,7 +536,7 @@ local function buildUI()
    captions[i].Size=U(1,wide and -42 or 0,1,wide and 0 or -20)
    captions[i].TextXAlignment=wide and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
 
-   pages[i].Size=wide and U(1,-194,1,-123) or U(1,-28,1,-164)
+   pages[i].Size=wide and U(1,-194,1,-133) or U(1,-28,1,-164)
   end
   for i,left in ipairs({filters,goals,info,gear,settings,jobBox}) do
    local right=({results,detail,network,battle,appearance,shortcuts})[i]

@@ -13,6 +13,7 @@ Main source: `andepzai_hop.lua` from `vanan2005/hop`, branch `main`.
 - Hardened Yama, Tushita, CDK, Soul Guitar, Temple of Time, and interaction paths against missing instances.
 - Kept uncertain game protocol steps visible in the status text instead of treating them as complete.
 - Remade the glass/mobile UI with a compact session header, SEA/JOB/LIVE chips, outlined cards, animated navigation, and a visible session log.
+- Fixed the first remake's layout collision: the header chips now have their own row, the content cards start below them, and the dark card surfaces are opaque enough to keep text and controls legible over the game.
 - Reworked the Hop flow after inspecting the supplied `09_RealKidHop.lua` and the public RealKidHop layout: manual Job ID, Rejoin, random hop, low-player hop, target hop, result selection, scan interval, and Auto Load are now exposed in the UI.
 - Added a server-result picker and a visible `Xóa lịch sử` action; clearing history removes the in-session visited-server set and the displayed log.
 
@@ -24,14 +25,14 @@ The local implementation adapts those interaction patterns to the existing Quant
 
 ## Run
 
-The checked-in GitHub `main` file is the upstream source; this local revision has not been pushed back to that repository. Upload `andepzai_hop.lua` to a URL you control first, then run:
+The checked-in GitHub `main` file is the maintained revision. Run it from the repository raw URL, or set `ADZHopScriptUrl` to another URL that serves the same revision:
 
 ```lua
-getgenv().ADZHopScriptUrl = "https://your-host.example/andepzai_hop.lua"
+getgenv().ADZHopScriptUrl = "https://raw.githubusercontent.com/vanan2005/hop/main/andepzai_hop.lua"
 loadstring(game:HttpGet(getgenv().ADZHopScriptUrl))()
 ```
 
-If `ADZHopScriptUrl` is unset, the script falls back to the original repository URL. Do not enable `Tự tải lại script` until that URL serves this revision, or a teleport can reload the older file.
+If `ADZHopScriptUrl` is unset, the script falls back to that same repository URL. Keep `Tự tải lại script` disabled until the raw URL visibly serves the revision you intend to run.
 
 ## Verification status
 
