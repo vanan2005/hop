@@ -5,7 +5,11 @@ Main source: `andepzai_hop.lua` from `vanan2005/hop`, branch `main`.
 ## What changed
 
 - Added bounded Roblox public-server pagination, JSON/HTTP validation, and source-separated endpoints.
-- Rejected malformed, stale, current, or duplicate Job IDs before teleporting.
+- Added response unwrapping for array, envelope, and dictionary-shaped server lists.
+- Added QuantumOnyx `QO40...` token handling, RealKid `REALKID_...` handling, and `CommF_` teleport transport for opaque provider IDs.
+- Rejected malformed, stale, current, or duplicate server identifiers before hopping.
+- Added the RealKid target query table for all 13 configured event groups instead of treating aliases as UUIDs.
+- Added the documented `CommF_` server-browser fallback with a bounded 100-page scan for random and low-player hop.
 - Reset failed teleport queue state and fixed the refresh revision leaving the loader busy.
 - Added runtime checks for `ReplicatedStorage.Remotes.CommF_`, the character, `Map`, `Enemies`, and `NPCs`.
 - Added dynamic Sea 2 and Sea 3 routing using the place IDs already present in the source and the supplied references.
@@ -21,7 +25,7 @@ Main source: `andepzai_hop.lua` from `vanan2005/hop`, branch `main`.
 
 The UI decisions were derived from the supplied `09_RealKidHop.lua` and its `Server`, `Auto Hop`, `Hop Thủ Công`, `Farm`, and `Settings` controls. The public reference loader points to `https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/RealKidHop.lua`; its hop-specific controls include manual Job ID, Rejoin, random/low-player server actions, a target dropdown, target-now action, scan pause, selected-server entry, and Auto Load.
 
-The local implementation adapts those interaction patterns to the existing QuantumOnyx/RealKid/Roblox collectors. It does not copy the obfuscated worker or claim that a remote action is valid until the current game runtime confirms it.
+The local implementation adapts those interaction patterns to the existing QuantumOnyx/RealKid/Roblox collectors. QuantumOnyx's public collector uses an opaque `QO40...` identifier and the supplied RealKid artifact uses an opaque `REALKID_...` identifier; both are sent through `ReplicatedStorage.Remotes.CommF_` rather than being falsely passed to `TeleportToPlaceInstance` as UUIDs. The current RealKid artifact's encrypted-token resolver is not copied into this file because its devirtualized crypto path does not provide a stable, independently checkable result; RealKid discovery remains visible and its remote hop path is reported if the runtime accepts the token.
 
 ## Run
 
@@ -38,6 +42,6 @@ If `ADZHopScriptUrl` is unset, the script falls back to that same repository URL
 
 The file passes a local Lua 5.3 parser check with `texluac -p`. That only checks syntax; it does not emulate Roblox services, executor APIs, network responses, teleport callbacks, or the current Blox Fruits server protocol.
 
-The following must still be verified in the game: both API response shapes, `TeleportToPlaceInstance`, `TeleportInitFailed`, Sea travel transitions, `RaceV4Progress`, `TushitaProgress`, `CDKQuest`, `GuitarPuzzleProgress`, every race-specific V3 trial, and the current boss/tool names.
+The following must still be verified in the game: QuantumOnyx and RealKid `CommF_` acceptance of provider tokens, the 100-page server-browser response shape, `TeleportInitFailed`, Sea travel transitions, `RaceV4Progress`, `TushitaProgress`, `CDKQuest`, `GuitarPuzzleProgress`, every race-specific V3 trial, and the current boss/tool names.
 
 Provenance is kept in the source near `GAME_CONFIG`. Place IDs and endpoint URLs come from the existing GitHub file or the supplied RealKid/Teddy references; no new game offset or undocumented address was added.

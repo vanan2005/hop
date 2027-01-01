@@ -14,13 +14,22 @@ local EVENT_DEFS={
     {Key="legendarysword",Label="Legendary Sword"},
     {Key="fruit",Label="Fruit"},
 }
--- Aliases from 09_RealKidHop.lua. A missing target leaves Quantum available.
-local aliases={
- ripindra={"Rip_Indra","rip_indra","rip_indra True Form"}, doughking={"Dough King"},
- elites={"Diablo","Deandre","Urban"},fullmoon={"Full Moon 5/5"},nearfullmoon={"Near Full Moon"},
- mirage={"Mirage Island","MysticIsland"}, kitsune={"Kitsune Island","KitsuneIsland"},
- prehistoric={"Prehistoric Island","PrehistoricIsland"},factory={"Core","Factory Core"},
- fourhours={"Server 4 Hours"},pirate={"Pirate Raid"},legendarysword={"Shizu","Oroshi","Saishi"},fruit={"AllFruits"}
+-- RealKid query names copied from the supplied 09_RealKidHop.lua artifact.
+-- The endpoint returns an encrypted REALKID_ token, not a Roblox JobId.
+local realKidTargets={
+ ripindra={"Rip_Indra","rip_indra","rip_indra True Form"},
+ doughking={"Dough King"},
+ elites={"Diablo","Deandre","Urban"},
+ fullmoon={"Full Moon 5/5"},
+ nearfullmoon={"Near Full Moon"},
+ mirage={"Mirage Island","MysticIsland"},
+ kitsune={"Kitsune Island","KitsuneIsland"},
+ prehistoric={"Prehistoric Island","PrehistoricIsland"},
+ factory={"Core","Factory Core"},
+ fourhours={"Server 4 Hours"},
+ pirate={"Pirate Raid"},
+ legendarysword={"Shizu","Oroshi","Saishi"},
+ fruit={"AllFruits"},
 }
 
 -- Provenance: values below are copied from this repository's main file and the supplied
@@ -34,6 +43,12 @@ local GAME_CONFIG={
   Quantum="https://api.quantumonyx.cc/api/logs/",
   RealKid="https://realkidapi.online/api.php",
   Roblox="https://games.roblox.com/v1/games/",
+ },
+ -- QuantumOnyx codec constants copied from the public QuantumOnyx hop implementation:
+ -- https://github.com/susbleguys-hue/trb-scripts/blob/main/bloxfruits/quantumonyx.lua
+ codecs={
+  QuantumAlphabet="kQ9mZ2xW7nR4vB1jY6tF3hD8pL5cG0sA",
+  QuantumKey="QnTmOnyX",
  },
  scriptUrl="https://raw.githubusercontent.com/vanan2005/hop/main/andepzai_hop.lua",
  locations={
@@ -64,7 +79,42 @@ local function configuredScriptUrl()
  return GAME_CONFIG.scriptUrl
 end
 local function valid(id)
- return type(id)=="string" and #id==36 and id:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x+$")~=nil
+ return type(id)=="string" and #id==36 and id:match("^%x%x%x%x%-%x%x%-%x%x%-%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$")~=nil
+end
+local function validRealKidToken(id)
+ return type(id)=="string" and #id==94 and id:match("^REALKID_[A-Za-z0-9_-]+$")~=nil
+end
+local function quantumDecode(value)
+ if type(value)~="string" or #value==0 then return end
+ local stripped=value:gsub("^%.",""):gsub("%.$","")
+ local kept={}
+ local count=0
+ for i=1,#stripped do
+  count=count+1
+  if count%5~=0 then kept[#kept+1]=stripped:sub(i,i) end
+ end
+ local filtered=table.concat(kept)
+ if #filtered<2 or #filtered%2~=0 then return end
+ local alphabet=GAME_CONFIG.codecs.QuantumAlphabet
+ local key=GAME_CONFIG.codecs.QuantumKey
+ local output={}
+ local pair=1
+ for i=1,#filtered,2 do
+  local left=alphabet:find(filtered:sub(i,i),1,true)
+  local right=alphabet:find(filtered:sub(i+1,i+1),1,true)
+  if not left or not right then return end
+  local function decodePart(value,offset)
+   return (value-1-key:byte((offset-1)%#key+1)-offset)%32
+  end
+  local low=decodePart(left,pair)
+  local high=decodePart(right,pair+100)
+  output[#output+1]=string.char(low+high*32)
+  pair=pair+1
+ end
+ return table.concat(output)
+end
+local function validQuantumToken(id)
+ return type(id)=="string" and #id>=16 and id:match("^QO40[A-Za-z0-9_.-]+$")~=nil
 end
 local function stamp(v)
  local t=tonumber(v)
@@ -76,15 +126,36 @@ local function stamp(v)
 end
 local function normalize(e,place,current,now,source)
  if type(e)~="table" then return end
- local id=e.jobId or e.JobId or e.jobID or e.id
- if not valid(id) or id:lower()==current:lower() or tonumber(e.placeId or e.PlaceId or place)~=place then return end
- local t=stamp(e.updated_at or e.createdAt or e.timestamp or e.time)
+ local raw=e.jobId or e.JobId or e.jobID or e.id or e.Id or e.serverId or e.ServerId
+ if raw==nil then return end
+ local id=tostring(raw)
+ local realKidToken=source=="RK" and validRealKidToken(id)
+ local quantumToken=source=="Q" and validQuantumToken(id)
+ local opaqueToken=realKidToken or quantumToken
+ local decodedQuantum=quantumToken and quantumDecode(id) or nil
+ if not opaqueToken and not valid(id) then return end
+ if not opaqueToken and id:lower()==current:lower() then return end
+ if tonumber(e.placeId or e.PlaceId or e.place_id or place)~=place then return end
+ local t=stamp(e.updated_at or e.updatedAt or e.createdAt or e.timestamp or e.time)
  if t and (now-t>600 or t>now+30) then return end
- local p=e.player_count or e.players or e.playing
- local a,b=tostring(p):match("^(%d+)%s*/%s*(%d+)$")
- local count,cap=tonumber(a or p),tonumber(b or e.maxPlayers or e.max)
- if count and (count<0 or count%1~=0 or (cap and count>=cap)) then return end
- return {id=id:lower(),t=t,count=count,source=source}
+ local p=e.player_count or e.playerCount or e.players or e.playing or e.Count or e.count
+ local a,b
+ if type(p)=="string" then a,b=p:match("^(%d+)%s*/%s*(%d+)$") end
+ local count,cap=tonumber(a or p),tonumber(b or e.maxPlayers or e.max_players or e.max or e.MaxPlayers)
+ if count and (count<0 or count%1~=0 or (cap and (cap<1 or count>=cap))) then return end
+ local canonical=opaqueToken and id or id:lower()
+ return {
+  id=canonical,
+  rawId=id,
+  token=opaqueToken and id or nil,
+  joinId=opaqueToken and (decodedQuantum or id) or canonical,
+  transport=opaqueToken and "CommF" or "TeleportService",
+  t=t,
+  count=count,
+  cap=cap,
+  source=source,
+  name=type(e.name)=="string" and e.name or nil,
+ }
 end
 local function first(a,b)
  if a.t~=b.t then return (a.t or 0)>(b.t or 0) end
@@ -126,8 +197,8 @@ local px=UDim2.fromOffset
 local rgb=Color3.fromRGB
 local screen=make("ScreenGui",gui,{Name="ADZEvents",ResetOnSpawn=false,DisplayOrder=70})
 screen.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
-local preferences={speed=1,size=1,glass=.10}
-local prefsFile="ADZ_Hop_UI_v3.json"
+local preferences={speed=1,size=1,glass=.06}
+local prefsFile="ADZ_Hop_UI_v4.json"
 pcall(function()
  local v=http:JSONDecode(readfile(prefsFile))
  for k,value in pairs(preferences) do
@@ -156,42 +227,22 @@ local function buildUI()
  local function title(parent,s,pos,size,n,color)
   return make("TextLabel",parent,{Position=pos,Size=size,Text=s,TextSize=n,TextColor3=color or pale,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left,BackgroundTransparency=1})
  end
- -- Each glyph is a set of strokes on a 20-unit grid.
- local paths={
-  hop={{2,5,17,5},{13,1,17,5},{13,9,17,5},{18,15,3,15},{7,11,3,15},{7,19,3,15}},
-  task={{3,3,17,3},{17,3,17,17},{17,17,3,17},{3,17,3,3},{6,10,9,13},{9,13,14,7}},
-  close={{4,4,16,16},{4,16,16,4}},hide={{3,12,17,12}},
-  blade={{3,17,16,4},{3,11,9,17},{9,8,17,2},{17,2,14,10},{14,10,9,14}},
-  boss={{2,4,5,9},{18,4,15,9},{5,9,15,9},{5,9,6,16},{6,16,14,16},{14,16,15,9},{9,12,11,12}},
-  refresh={{3,9,7,4},{7,4,16,4},{16,4,13,1},{17,11,13,16},{13,16,4,16},{4,16,7,19}},
-  play={{5,3,16,10},{16,10,5,17},{5,17,5,3}},
-  event={{2,10,10,2},{10,2,18,10},{18,10,10,18},{10,18,2,10}},
-  source={{3,16,3,12},{9,16,9,8},{15,16,15,3}},
-  auto={{9,2,4,11},{4,11,15,9},{15,9,10,18}},
-  lever={{2,17,18,17},{7,16,13,4},{11,3,15,5}},
-  race={{3,15,10,9},{10,9,17,15},{3,9,10,3},{10,3,17,9}},
-  music={{6,15,6,5},{6,5,16,2},{16,2,16,13},{2,16,6,15},{12,14,16,13}},
-  dual={{2,2,17,17},{3,17,18,2},{2,12,8,18},{12,18,18,12}},
-  torch={{8,18,12,18},{10,18,10,11},{6,11,14,11},{6,11,5,6},{5,6,11,1},{11,1,15,7},{15,7,14,11}}
+ -- Text glyphs stay crisp on mobile and avoid executor-dependent asset IDs.
+ local symbols={
+  hop="↗",task="✓",close="×",hide="−",blade="⚔",boss="♢",refresh="↻",
+  play="▶",event="◇",source="▥",auto="ϟ",lever="╱",race="◇",music="♫",
+  dual="⚔",torch="♨",server="▣",search="⌕",list="☷",bell="◉",settings="⚙",
  }
- paths.server={{2,3,18,3},{18,3,18,8},{18,8,2,8},{2,8,2,3},{2,12,18,12},{18,12,18,17},{18,17,2,17},{2,17,2,12},{5,5,5,6},{5,14,5,15}}
- paths.search={{4,4,8,2},{8,2,13,4},{13,4,15,9},{15,9,13,13},{13,13,8,15},{8,15,4,13},{4,13,2,8},{2,8,4,4},{13,13,18,18}}
- paths.list={{2,4,3,4},{7,4,18,4},{2,10,3,10},{7,10,18,10},{2,16,3,16},{7,16,18,16}}
- paths.bell={{3,15,17,15},{3,15,5,11},{5,11,5,6},{5,6,8,3},{8,3,12,3},{12,3,15,6},{15,6,15,11},{15,11,17,15},{9,18,11,18}}
- paths.swords=paths.dual
- paths.settings={{7,2,13,2},{13,2,18,9},{18,9,14,17},{14,17,6,17},{6,17,2,9},{2,9,7,2},{7,10,10,7},{10,7,13,10},{13,10,10,13},{10,13,7,10}}
  local function glyph(parent,name,color)
-  local base=box(parent,U(0,11,.5,-10),px(20,20),ink,1)
-  for _,l in ipairs(paths[name]) do
-   local x,y,a,b=table.unpack(l)
-   local line=round(box(base,px((x+a)/2,(y+b)/2),px(math.sqrt((a-x)^2+(b-y)^2)+1,2),color),2)
-   line.AnchorPoint=Vector2.new(.5,.5)
-   line.Rotation=math.deg(math.atan2(b-y,a-x))
-  end
-  return base
+  local g=title(parent,symbols[name] or "•",U(0,0,.5,-11),px(22,22),20,color)
+  g.Font=Enum.Font.GothamBold
+  g.TextXAlignment=Enum.TextXAlignment.Center
+  g.TextYAlignment=Enum.TextYAlignment.Center
+  return g
  end
  local shell=round(box(screen,px(0,0),px(1,1),rgb(7,11,19),preferences.glass),21)
  shell.Visible=false
+ shell.ClipsDescendants=true
  make("UIGradient",shell,{Rotation=58,Color=ColorSequence.new(rgb(25,30,41),rgb(9,12,18))})
  local rim=make("UIStroke",shell,{Thickness=1.2,Color=pale,Transparency=.57})
  make("UIGradient",rim,{Rotation=37,Color=ColorSequence.new(rgb(243,246,255),rgb(68,77,98))})
@@ -206,9 +257,9 @@ local function buildUI()
  make("UIGradient",shine,{Rotation=124,Transparency=NumberSequence.new(0,1)})
 
  local scale=make("UIScale",shell,{Scale=1})
- local panel=make("CanvasGroup",shell,{Size=U(1,0,1,0),BackgroundTransparency=1,GroupTransparency=1,ZIndex=2})
+ local panel=make("CanvasGroup",shell,{Size=U(1,0,1,0),BackgroundTransparency=1,GroupTransparency=1,ZIndex=2,ClipsDescendants=true})
  local function control(parent,label,pos,size,fn,icon,accent)
-  local o=round(make("TextButton",parent,{Text=label,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=true,TextColor3=accent and ink or pale,BackgroundColor3=accent and gold or rgb(35,44,61),BackgroundTransparency=accent and 0 or .08,BorderSizePixel=0,AutoButtonColor=false}),11)
+  local o=round(make("TextButton",parent,{Text=label,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=accent and ink or pale,BackgroundColor3=accent and gold or rgb(35,44,61),BackgroundTransparency=accent and 0 or .035,BorderSizePixel=0,AutoButtonColor=false}),11)
   if icon then
    local g=glyph(o,icon,accent and ink or gold)
    if label=="" and (icon=="hide" or icon=="close") then g.Position=U(.5,-10,.5,-10)
@@ -295,6 +346,10 @@ local function buildUI()
   if activeTween then activeTween:Cancel() end
  end)
  local rail=round(box(panel,px(8,8),U(0,154,1,-16),rgb(7,11,19),.04),16)
+ local brand=round(box(rail,px(11,10),px(31,31),rgb(4,7,14),0),10)
+ local brandText=title(brand,"ADZ",px(0,0),U(1,0,1,0),9,gold)
+ brandText.TextXAlignment=Enum.TextXAlignment.Center brandText.TextYAlignment=Enum.TextYAlignment.Center
+ make("UIStroke",brand,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=gold,Transparency=.18,Thickness=1})
  title(rail,"ANDEPZAI",px(48,3),px(103,21),15)
  title(rail,"HOP   /   ADZ",px(49,23),px(103,15),10,gold)
  local lights=box(panel,U(0,23,1,-35),px(65,16),ink,1)
@@ -344,10 +399,7 @@ local function buildUI()
    pages[i].Visible=i==n
    captions[i].TextColor3=i==n and gold or muted
    b.BackgroundTransparency=i==n and .08 or 1
-   for _,line in ipairs(icons[i]:GetChildren()) do
-    if line:IsA("Frame") then line.BackgroundColor3=i==n and gold or muted end
-    if line:IsA("ImageLabel") then line.ImageColor3=i==n and gold or muted end
-   end
+  icons[i].TextColor3=i==n and gold or muted
   end
   local x,y=wide and 178 or 14,wide and 86 or 110
   pages[n].Position=px(x+8,y)
@@ -359,14 +411,6 @@ local function buildUI()
   local b=control(nav,"",px(0,0),px(140,41),function() showPage(n) end)
   local icon=glyph(b,symbols[i],gold)
   icons[i]=icon
-  local asset=({[2]="10734943674",[3]="10734975692"})[i]
-  if asset then
-   local img=make("ImageLabel",icon,{BackgroundTransparency=1,Size=U(1,0,1,0),Image="rbxassetid://"..asset,ImageColor3=gold})
-   local function sync()
-    for _,o in ipairs(icon:GetChildren()) do if o:IsA("Frame") then o.Visible=not img.IsLoaded end end
-   end
-   img:GetPropertyChangedSignal("IsLoaded"):Connect(sync) sync()
-  end
   captions[i]=title(b,s,px(40,0),U(1,-42,1,0),14)
   tabs[i]=b pages[i]=pane(panel)
  end
@@ -396,10 +440,10 @@ local function buildUI()
  for _,card in ipairs({filters,results,info,network,jobBox,shortcuts,gear,battle,settings,appearance,detail}) do
   if card~=results and card~=detail then
    card.BackgroundColor3=rgb(10,16,27)
-   card.BackgroundTransparency=.06
+   card.BackgroundTransparency=.015
    make("UICorner",card,{CornerRadius=UDim.new(0,14)})
   end
-  make("UIStroke",card,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(113,132,163),Transparency=.62,Thickness=1})
+  make("UIStroke",card,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(113,132,163),Transparency=.48,Thickness=1})
  end
  local function switchFarm(toItems)
   farmView(toItems)
@@ -599,8 +643,29 @@ end
 join=function(row)
  if running then status.Text="Dừng nhiệm vụ trước" return end
  if pending or not screen.Parent then return end
- if type(row)~="table" or not valid(row.id) then status.Text="Job ID không hợp lệ" return end
- if row.id:lower()==game.JobId:lower() then status.Text="Bạn đang ở máy chủ này" return end
+ if type(row)~="table" then status.Text="Job ID không hợp lệ" return end
+ local target=row.joinId or row.id
+ if row.transport=="CommF" or (not target and row.token) then
+  local comm=getCommF()
+  if not comm then status.Text=(row.source=="Q" and "Quantum" or "RealKid").." cần ReplicatedStorage.Remotes.CommF_ để hop" return end
+  if reload and not queued and type(queue)=="function" then
+   local code=string.format([=[if not game:IsLoaded() then game.Loaded:Wait() end
+_G.ADZHopOnce={%d,%d,%s}
+loadstring(game:HttpGet(%q))()]=],index,mode,tostring(low),configuredScriptUrl())
+   local queuedOk,queueResult=pcall(queue,code)
+   if not queuedOk or queueResult==false then reload=false status.Text="Không xếp được lệnh tải lại" return end
+   queued=true
+  end
+  pending=row
+  status.Text="Đang gửi "..(row.source=="Q" and "Quantum" or "RealKid").." token "..tostring(row.token or target):sub(1,16).."…"
+  seen[row.id]=true
+  task.delay(15,function() failed(row,(row.source=="Q" and "Quantum" or "RealKid").." không xác nhận chuyển máy") end)
+  local remoteOk,remoteError=pcall(function() comm:InvokeServer("teleport",target or row.token) end)
+  if not remoteOk then failed(row,(row.source=="Q" and "Quantum" or "RealKid").." token không được chấp nhận: "..tostring(remoteError):sub(1,45)) end
+  return
+ end
+ if not target or not valid(target) then status.Text="Job ID không hợp lệ" return end
+ if target:lower()==game.JobId:lower() then status.Text="Bạn đang ở máy chủ này" return end
  if row.t and os.time()-row.t>600 then status.Text="Đã cũ. Nhấn Làm mới." return end
  if reload and not queued and type(queue)=="function" then
   local code=string.format([=[if not game:IsLoaded() then game.Loaded:Wait() end
@@ -611,15 +676,21 @@ loadstring(game:HttpGet(%q))()]=],index,mode,tostring(low),configuredScriptUrl()
   queued=true
  end
  pending=row
- status.Text="Đang vào "..row.id:sub(1,8)
+ status.Text="Đang vào "..target:sub(1,8)
  seen[row.id]=true
  task.delay(15,function() failed(row,"Chưa xác nhận chuyển máy") end)
- local ok,err=pcall(function() tp:TeleportToPlaceInstance(game.PlaceId,row.id,me) end)
+ local ok,err=pcall(function() tp:TeleportToPlaceInstance(game.PlaceId,target,me) end)
  if not ok then failed(row,tostring(err):sub(1,65)) end
 end
 local function rejoin()
  if running or pending then status.Text="Đang có tác vụ khác" return end
- local ok,err=pcall(function() tp:Teleport(game.PlaceId,me) end)
+ local comm=getCommF()
+ local ok,err
+ if comm then
+  ok,err=pcall(function() comm:InvokeServer("teleport",game.JobId) end)
+ else
+  ok,err=pcall(function() tp:Teleport(game.PlaceId,me) end)
+ end
  status.Text=ok and "Đang rejoin máy chủ hiện tại" or "Rejoin thất bại: "..tostring(err):sub(1,55)
 end
 local failure=tp.TeleportInitFailed:Connect(function(p,result)
@@ -631,10 +702,11 @@ local function requestJson(url)
  local req=request or http_request or (syn and syn.request)
  local raw
  if type(req)=="function" then
-  local ok,response=pcall(req,{Url=url,Method="GET",Timeout=10})
+  local ok,response=pcall(req,{Url=url,Method="GET",Timeout=10,Headers={Accept="application/json"}})
   assert(ok and type(response)=="table","HTTP request thất bại")
-  assert(tonumber(response.StatusCode or 200)==200,"HTTP "..tostring(response.StatusCode))
-  raw=response.Body
+  local statusCode=tonumber(response.StatusCode or response.status_code or 200)
+  assert(statusCode and statusCode>=200 and statusCode<300,"HTTP "..tostring(statusCode))
+  raw=response.Body or response.body
  else
   local ok,response=pcall(function() return game:HttpGet(url) end)
   assert(ok,"HttpGet thất bại")
@@ -646,12 +718,42 @@ local function requestJson(url)
  return decoded
 end
 
+local function serverList(value)
+ if type(value)~="table" then return nil end
+ if value.jobId or value.JobId or value.jobID or value.id or value.Id then return {value} end
+ if #value>0 then return value end
+ local rows={}
+ for key,row in pairs(value) do
+  if type(row)=="table" then
+   local copy={}
+   for field,item in pairs(row) do copy[field]=item end
+   if not (copy.jobId or copy.JobId or copy.jobID or copy.id or copy.Id) then copy.jobId=key end
+   rows[#rows+1]=copy
+  end
+ end
+ return rows
+end
+
+local function unwrapServers(decoded,key)
+ local candidates={}
+ if key and type(decoded)=="table" and decoded[key]~=nil then candidates[#candidates+1]=decoded[key] end
+ if type(decoded)=="table" then
+  for _,field in ipairs({"data","servers","results","result","items"}) do
+   if decoded[field]~=nil then candidates[#candidates+1]=decoded[field] end
+  end
+  candidates[#candidates+1]=decoded
+ end
+ for _,candidate in ipairs(candidates) do
+  local rows=serverList(candidate)
+  if rows then return rows end
+ end
+ return nil
+end
+
 local function read(url,key)
  local decoded=requestJson(url)
- local data=decoded.data or decoded
- if type(data)=="table" and key and data[key]~=nil then data=data[key] end
- if type(data)=="table" and type(data.servers)=="table" then data=data.servers end
- assert(type(data)=="table" and (not next(data) or data[1]),"Dữ liệu server không phải danh sách")
+ local data=unwrapServers(decoded,key)
+ assert(type(data)=="table","Dữ liệu server không phải danh sách")
  return data
 end
 
@@ -662,17 +764,36 @@ local function readPublic(url)
   local pageUrl=url
   if cursor and cursor~="" then pageUrl=pageUrl.."&cursor="..http:UrlEncode(cursor) end
   local decoded=requestJson(pageUrl)
-  local data=decoded.data
-  if type(data)~="table" then data={} end
+  local data=serverList(decoded.data or decoded) or {}
   for i=1,math.min(#data,100) do rows[#rows+1]=data[i] end
   cursor=decoded.nextPageCursor
   if type(cursor)~="string" or cursor=="" then break end
  end
  return rows
 end
+local function readBrowser()
+ local comm=getCommF()
+ assert(comm,"Thiếu ReplicatedStorage.Remotes.CommF_")
+ local rows={}
+ for page=1,100 do
+  local ok,data=pcall(function() return comm:InvokeServer(page) end)
+  if ok and type(data)=="table" then
+   for id,info in pairs(data) do
+    if type(info)=="table" then
+     local row={jobId=id,placeId=game.PlaceId,Count=info.Count or info.count,MaxPlayers=info.MaxPlayers or info.maxPlayers}
+     rows[#rows+1]=row
+    end
+   end
+  end
+  if #rows>=2000 then break end
+  task.wait(.03)
+ end
+ return rows
+end
 local function collect(tasks,rev,report)
  local done,errors,closed,byId=0,0,false,{}
- local pools={Q={},RK={},Public={}}
+ local failures,accepted,rejected={},0,0
+ local pools={Q={},RK={},Public={},Browser={}}
  for _,job in ipairs(tasks) do table.insert(pools[job.src],job) end
  local function worker(pool)
   while not closed and revision==rev do
@@ -680,23 +801,31 @@ local function collect(tasks,rev,report)
    if not job then return end
    local ok,data=pcall(function()
     if job.src=="Public" then return readPublic(job.url) end
+    if job.src=="Browser" then return readBrowser() end
     return read(job.url,job.key)
    end)
    if closed or revision~=rev then return end
-   if ok then
+   if ok and type(data)=="table" then
     local now=os.time()
     for j=1,math.min(#data,2000) do
      local good,r=pcall(normalize,data[j],game.PlaceId,game.JobId,now,job.src)
      if good and r then
+      accepted=accepted+1
       local old=byId[r.id]
       if not old or first(r,old) then
        r.label=job.label
+       r.query=job.query
        byId[r.id]=r
       end
       if old and old.source~=job.src then byId[r.id].source="Q+RK" end
+      else
+       rejected=rejected+1
      end
     end
-   else errors=errors+1 end
+   else
+    errors=errors+1
+    if #failures<6 then failures[#failures+1]=job.src.." / "..job.label..": "..tostring(data):sub(1,90) end
+   end
    done=done+1
    if #pool>0 then task.wait(.2) end
   end
@@ -715,22 +844,23 @@ local function collect(tasks,rev,report)
   if not r.t or os.time()-r.t<=600 then rows[#rows+1]=r end
  end
  table.sort(rows,first)
- return rows,errors,#tasks-done
+ return rows,errors,#tasks-done,failures,accepted,rejected
 end
 local function requests(index,mode)
  local urls={}
- local function add(src,url,d)
-  urls[#urls+1]={src=src,url=url,key=d.Key,label=d.Label}
+ local function add(src,url,d,query)
+  urls[#urls+1]={src=src,url=url,key=d.Key,label=d.Label,query=query}
  end
  if mode==4 then
+  urls[#urls+1]={src="Browser",label="CommF_ server browser"}
   add("Public",GAME_CONFIG.endpoints.Roblox..game.PlaceId.."/servers/Public?sortOrder=Asc&limit=100",{Key="public",Label="Public"})
  else
   for i,d in ipairs(EVENT_DEFS) do
    if index==0 or index==i then
     if mode<=2 then add("Q",GAME_CONFIG.endpoints.Quantum..d.Key,d) end
     if mode==1 or mode==3 then
-     for _,name in ipairs(aliases[d.Key]) do
-      add("RK",GAME_CONFIG.endpoints.RealKid.."?placeId="..game.PlaceId.."&target="..http:UrlEncode(name),d)
+     for _,name in ipairs(realKidTargets[d.Key] or {}) do
+      add("RK",GAME_CONFIG.endpoints.RealKid.."?placeId="..game.PlaceId.."&target="..http:UrlEncode(name),d,name)
      end
     end
    end
@@ -747,7 +877,7 @@ local function refresh(trigger)
  ui.empty.Text="Đang tìm máy chủ…"
  local rev=revision
  clear()
- local ok,rows,errors,late=pcall(function()
+ local ok,rows,errors,late,failures,accepted,rejected=pcall(function()
   return collect(requests(index,mode),rev,function(n,total)
    status.Text="Đang tải "..n.."/"..total.." • "..modes[mode]
   end)
@@ -763,17 +893,20 @@ local function refresh(trigger)
  ui.heading.Text="Máy chủ phù hợp  /  "..#rows
  ui.empty.Visible=#rows==0
  ui.empty.Text=(errors+late>0 and "Một số nguồn chưa phản hồi. Thử đổi nguồn hoặc tải lại." or "Chưa tìm thấy máy chủ phù hợp. Hãy chọn sự kiện khác.")
- local summary=#rows.." máy chủ • "..errors.." lỗi • "..late.." quá hạn"
+ local summary=#rows.." máy chủ • "..errors.." lỗi • "..late.." quá hạn • "..(accepted or 0).." nhận / "..(rejected or 0).." bỏ"
+ if failures and failures[1] then summary=summary.." • "..failures[1] end
  status.Text=summary
  list.CanvasSize=px(0,math.min(#rows,80)*63)
  for n=1,math.min(#rows,80) do
   local r=rows[n]
   local age=r.t and math.max(0,math.floor(os.time()-r.t)).."s" or "?"
-  local b=control(list,"Vào  ›",px(0,0),U(1,-6,0,57),function() join(r) end)
+  local action=r.joinId and "Vào  ›" or "Kiểm tra  ›"
+  local b=control(list,action,px(0,0),U(1,-6,0,57),function() join(r) end)
   b.LayoutOrder=n b.TextXAlignment=Enum.TextXAlignment.Right b.TextColor3=rgb(255,201,74)
   make("UIPadding",b,{PaddingRight=UDim.new(0,12)})
-  ui.title(b,r.label,px(12,6),U(1,-75,0,21),14)
-  ui.title(b,(r.count or "?").." người   ·   "..age.."   ·   "..r.id:sub(1,8),px(12,29),U(1,-72,0,20),12,rgb(183,198,219))
+  ui.title(b,r.name or r.label,px(12,6),U(1,-115,0,21),14)
+  local kind=r.source=="RK" and "RealKid token" or r.source=="Q" and "Quantum token" or "Roblox UUID"
+  ui.title(b,(r.count or "?").." người   ·   "..age.."   ·   "..kind,px(12,29),U(1,-112,0,20),12,rgb(183,198,219))
  end
  if trigger=="random" or trigger=="least" or trigger=="target" then
   local candidates={}
@@ -799,7 +932,7 @@ local function refresh(trigger)
   local chain,last,count=nil,nil,0
   for _,r in ipairs(rows) do
    if not seen[r.id] and (r.t or mode==4) then
-    local candidate={id=r.id,t=r.t,rev=rev}
+    local candidate={id=r.id,rawId=r.rawId,token=r.token,joinId=r.joinId,transport=r.transport,t=r.t,count=r.count,source=r.source,label=r.label,rev=rev}
     if last then last.nextRow=candidate else chain=candidate end
     last=candidate
     count=count+1
@@ -927,7 +1060,7 @@ local function note(p,text,y,h)
  t.TextWrapped=true t.Font=Enum.Font.GothamMedium
  return t
 end
-note(ui.network,"Chọn một hoặc cả hai nguồn sự kiện. Server công khai sử dụng danh sách của Roblox.",73,74)
+note(ui.network,"QuantumOnyx quét đủ 13 event endpoint; RealKid dùng query riêng cho từng target. Server công khai sử dụng danh sách của Roblox.",73,74)
 field(ui.network,"Mở Auto Hop",156,function() ui.showPage(2) end,"search",true)
 field(ui.network,"Hop mục tiêu ngay",203,function()
  if running or pending then status.Text="Đang có tác vụ khác" return end
