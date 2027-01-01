@@ -44,6 +44,14 @@ local GAME_CONFIG={
   RealKid="https://realkidapi.online/api.php",
   Roblox="https://games.roblox.com/v1/games/",
  },
+ -- Teddy/RealKid use Roblox's in-game server browser remote for UUID joins.
+ serverBrowser={
+  RemoteName="__ServerBrowser",
+  MaxPublicPages=6,
+  MaxRows=2000,
+  PageDelay=.35,
+  RetryMax=3,
+ },
  -- QuantumOnyx codec constants copied from the public QuantumOnyx hop implementation:
  -- https://github.com/susbleguys-hue/trb-scripts/blob/main/bloxfruits/quantumonyx.lua
  codecs={
@@ -143,16 +151,21 @@ local function normalize(e,place,current,now,source)
  if type(p)=="string" then a,b=p:match("^(%d+)%s*/%s*(%d+)$") end
  local count,cap=tonumber(a or p),tonumber(b or e.maxPlayers or e.max_players or e.max or e.MaxPlayers)
  if count and (count<0 or count%1~=0 or (cap and (cap<1 or count>=cap))) then return end
+ local ping=tonumber(e.ping or e.Ping or e.latency)
+ if ping and (ping<0 or ping>5000) then ping=nil end
  local canonical=opaqueToken and id or id:lower()
+ local transport=opaqueToken and "CommF" or source=="Public" and "ServerBrowser" or "TeleportService"
+ if source=="Q" and decodedQuantum and valid(decodedQuantum) then transport="ServerBrowser" end
  return {
   id=canonical,
   rawId=id,
   token=opaqueToken and id or nil,
   joinId=opaqueToken and (decodedQuantum or id) or canonical,
-  transport=opaqueToken and "CommF" or "TeleportService",
+  transport=transport,
   t=t,
   count=count,
   cap=cap,
+  ping=ping,
   source=source,
   name=type(e.name)=="string" and e.name or nil,
  }
@@ -177,6 +190,20 @@ local function getCommF()
  local remotes=replicated:FindFirstChild("Remotes")
  local comm=remotes and remotes:FindFirstChild("CommF_")
  if comm and comm:IsA("RemoteFunction") then return comm end
+end
+
+local function getServerBrowser()
+ local replicated=game:GetService("ReplicatedStorage")
+ local browser=replicated:FindFirstChild(GAME_CONFIG.serverBrowser.RemoteName)
+ if browser and browser:IsA("RemoteFunction") then return browser end
+end
+
+local function invokeServerBrowser(target)
+ local browser=getServerBrowser()
+ if not browser then return false,"Thiếu ReplicatedStorage."..GAME_CONFIG.serverBrowser.RemoteName end
+ local ok,result=pcall(function() return browser:InvokeServer("teleport",target) end)
+ if not ok then return false,tostring(result) end
+ return true,result
 end
 
 local function characterState()
@@ -640,6 +667,24 @@ local function failed(row,reason)
   end)
  end
 end
+local function queueReload()
+ if not reload or queued then return true end
+ if type(queue)~="function" then
+  status.Text="Thiếu queue_on_teleport • vẫn tiếp tục hop"
+  return true
+ end
+ local code=string.format([=[if not game:IsLoaded() then game.Loaded:Wait() end
+_G.ADZHopOnce={%d,%d,%s}
+loadstring(game:HttpGet(%q))()]=],index,mode,tostring(low),configuredScriptUrl())
+ local ok,result=pcall(queue,code)
+ if not ok or result==false then
+  reload=false
+  status.Text="Không xếp được lệnh tải lại"
+  return false
+ end
+ queued=true
+ return true
+end
 join=function(row)
  if running then status.Text="Dừng nhiệm vụ trước" return end
  if pending or not screen.Parent then return end
@@ -648,14 +693,7 @@ join=function(row)
  if row.transport=="CommF" or (not target and row.token) then
   local comm=getCommF()
   if not comm then status.Text=(row.source=="Q" and "Quantum" or "RealKid").." cần ReplicatedStorage.Remotes.CommF_ để hop" return end
-  if reload and not queued and type(queue)=="function" then
-   local code=string.format([=[if not game:IsLoaded() then game.Loaded:Wait() end
-_G.ADZHopOnce={%d,%d,%s}
-loadstring(game:HttpGet(%q))()]=],index,mode,tostring(low),configuredScriptUrl())
-   local queuedOk,queueResult=pcall(queue,code)
-   if not queuedOk or queueResult==false then reload=false status.Text="Không xếp được lệnh tải lại" return end
-   queued=true
-  end
+  if not queueReload() then return end
   pending=row
   status.Text="Đang gửi "..(row.source=="Q" and "Quantum" or "RealKid").." token "..tostring(row.token or target):sub(1,16).."…"
   seen[row.id]=true
@@ -667,29 +705,34 @@ loadstring(game:HttpGet(%q))()]=],index,mode,tostring(low),configuredScriptUrl()
  if not target or not valid(target) then status.Text="Job ID không hợp lệ" return end
  if target:lower()==game.JobId:lower() then status.Text="Bạn đang ở máy chủ này" return end
  if row.t and os.time()-row.t>600 then status.Text="Đã cũ. Nhấn Làm mới." return end
- if reload and not queued and type(queue)=="function" then
-  local code=string.format([=[if not game:IsLoaded() then game.Loaded:Wait() end
-_G.ADZHopOnce={%d,%d,%s}
-loadstring(game:HttpGet(%q))()]=],index,mode,tostring(low),configuredScriptUrl())
-  local ok,res=pcall(queue,code)
-  if not ok or res==false then reload=false status.Text="Không xếp được lệnh tải lại" return end
-  queued=true
- end
+ if not queueReload() then return end
  pending=row
  status.Text="Đang vào "..target:sub(1,8)
  seen[row.id]=true
  task.delay(15,function() failed(row,"Chưa xác nhận chuyển máy") end)
- local ok,err=pcall(function() tp:TeleportToPlaceInstance(game.PlaceId,target,me) end)
- if not ok then failed(row,tostring(err):sub(1,65)) end
+ if row.transport=="ServerBrowser" then
+  local ok,err=invokeServerBrowser(target)
+  if not ok then
+   local fallbackOk,fallbackError=pcall(function() tp:TeleportToPlaceInstance(game.PlaceId,target,me) end)
+   if not fallbackOk then failed(row,(tostring(err).." / TeleportService: "..tostring(fallbackError)):sub(1,110)) end
+  end
+ else
+  local ok,err=pcall(function() tp:TeleportToPlaceInstance(game.PlaceId,target,me) end)
+  if not ok then failed(row,tostring(err):sub(1,65)) end
+ end
 end
 local function rejoin()
  if running or pending then status.Text="Đang có tác vụ khác" return end
- local comm=getCommF()
  local ok,err
- if comm then
-  ok,err=pcall(function() comm:InvokeServer("teleport",game.JobId) end)
+ local browser=getServerBrowser()
+ if browser then
+  ok,err=invokeServerBrowser(game.JobId)
  else
   ok,err=pcall(function() tp:Teleport(game.PlaceId,me) end)
+ end
+ if not ok then
+  local fallbackOk,fallbackError=pcall(function() tp:Teleport(game.PlaceId,me) end)
+  if fallbackOk then ok=true else err=tostring(err).." / TeleportService: "..tostring(fallbackError) end
  end
  status.Text=ok and "Đang rejoin máy chủ hiện tại" or "Rejoin thất bại: "..tostring(err):sub(1,55)
 end
@@ -700,22 +743,33 @@ screen.Destroying:Connect(function() revision=revision+1 auto=false failure:Disc
 local function requestJson(url)
  assert(type(url)=="string" and #url<2048,"URL không hợp lệ")
  local req=request or http_request or (syn and syn.request)
- local raw
- if type(req)=="function" then
-  local ok,response=pcall(req,{Url=url,Method="GET",Timeout=10,Headers={Accept="application/json"}})
-  assert(ok and type(response)=="table","HTTP request thất bại")
-  local statusCode=tonumber(response.StatusCode or response.status_code or 200)
-  assert(statusCode and statusCode>=200 and statusCode<300,"HTTP "..tostring(statusCode))
-  raw=response.Body or response.body
- else
-  local ok,response=pcall(function() return game:HttpGet(url) end)
-  assert(ok,"HttpGet thất bại")
-  raw=response
+ local last="HTTP request thất bại"
+ for attempt=1,GAME_CONFIG.serverBrowser.RetryMax do
+  local raw,statusCode
+  if type(req)=="function" then
+   local ok,response=pcall(req,{Url=url,Method="GET",Timeout=10,Headers={Accept="application/json",["User-Agent"]="AndepzaiHop/5"}})
+   if ok and type(response)=="table" then
+    statusCode=tonumber(response.StatusCode or response.status_code or response.Status or 200)
+    raw=response.Body or response.body
+   else
+    last="HTTP request thất bại"
+   end
+  else
+   local ok,response=pcall(function() return game:HttpGet(url) end)
+   if ok then raw=response statusCode=200 else last="HttpGet thất bại: "..tostring(response) end
+  end
+  if type(statusCode)=="number" and statusCode>=200 and statusCode<300 and type(raw)=="string" and #raw>0 and #raw<4000000 then
+   local decodedOk,decoded=pcall(function() return http:JSONDecode(raw) end)
+   if decodedOk and type(decoded)=="table" and not decoded.error then return decoded end
+   last="JSON không hợp lệ"
+   break
+  end
+  if type(statusCode)=="number" then last="HTTP "..tostring(statusCode) end
+  local retryable=last=="HTTP request thất bại" or last=="HttpGet thất bại" or (type(statusCode)=="number" and (statusCode==429 or statusCode>=500))
+  if not retryable or attempt>=GAME_CONFIG.serverBrowser.RetryMax then break end
+  task.wait(math.min(2^(attempt-1),3))
  end
- assert(type(raw)=="string" and #raw<4000000,"Phản hồi quá lớn hoặc rỗng")
- local ok,decoded=pcall(function() return http:JSONDecode(raw) end)
- assert(ok and type(decoded)=="table" and not decoded.error,"JSON không hợp lệ")
- return decoded
+ error(last,0)
 end
 
 local function serverList(value)
@@ -760,40 +814,25 @@ end
 local function readPublic(url)
  local rows={}
  local cursor=nil
- for page=1,3 do
+ for page=1,GAME_CONFIG.serverBrowser.MaxPublicPages do
   local pageUrl=url
   if cursor and cursor~="" then pageUrl=pageUrl.."&cursor="..http:UrlEncode(cursor) end
   local decoded=requestJson(pageUrl)
   local data=serverList(decoded.data or decoded) or {}
-  for i=1,math.min(#data,100) do rows[#rows+1]=data[i] end
+  for i=1,math.min(#data,100) do
+   if type(data[i])=="table" and data[i].id and data[i].id~=game.JobId then rows[#rows+1]=data[i] end
+   if #rows>=GAME_CONFIG.serverBrowser.MaxRows then return rows end
+  end
   cursor=decoded.nextPageCursor
   if type(cursor)~="string" or cursor=="" then break end
- end
- return rows
-end
-local function readBrowser()
- local comm=getCommF()
- assert(comm,"Thiếu ReplicatedStorage.Remotes.CommF_")
- local rows={}
- for page=1,100 do
-  local ok,data=pcall(function() return comm:InvokeServer(page) end)
-  if ok and type(data)=="table" then
-   for id,info in pairs(data) do
-    if type(info)=="table" then
-     local row={jobId=id,placeId=game.PlaceId,Count=info.Count or info.count,MaxPlayers=info.MaxPlayers or info.maxPlayers}
-     rows[#rows+1]=row
-    end
-   end
-  end
-  if #rows>=2000 then break end
-  task.wait(.03)
+  task.wait(GAME_CONFIG.serverBrowser.PageDelay)
  end
  return rows
 end
 local function collect(tasks,rev,report)
  local done,errors,closed,byId=0,0,false,{}
  local failures,accepted,rejected={},0,0
- local pools={Q={},RK={},Public={},Browser={}}
+ local pools={Q={},RK={},Public={}}
  for _,job in ipairs(tasks) do table.insert(pools[job.src],job) end
  local function worker(pool)
   while not closed and revision==rev do
@@ -801,7 +840,6 @@ local function collect(tasks,rev,report)
    if not job then return end
    local ok,data=pcall(function()
     if job.src=="Public" then return readPublic(job.url) end
-    if job.src=="Browser" then return readBrowser() end
     return read(job.url,job.key)
    end)
    if closed or revision~=rev then return end
@@ -852,8 +890,7 @@ local function requests(index,mode)
   urls[#urls+1]={src=src,url=url,key=d.Key,label=d.Label,query=query}
  end
  if mode==4 then
-  urls[#urls+1]={src="Browser",label="CommF_ server browser"}
-  add("Public",GAME_CONFIG.endpoints.Roblox..game.PlaceId.."/servers/Public?sortOrder=Asc&limit=100",{Key="public",Label="Public"})
+  add("Public",GAME_CONFIG.endpoints.Roblox..game.PlaceId.."/servers/Public?sortOrder=Asc&limit=100",{Key="public",Label="Teddy server browser"})
  else
   for i,d in ipairs(EVENT_DEFS) do
    if index==0 or index==i then
@@ -887,6 +924,7 @@ local function refresh(trigger)
  if not ok then ui.empty.Text="Không tải được danh sách" status.Text="Lỗi tải: "..tostring(rows):sub(1,55) return end
  if low then table.sort(rows,function(a,b)
   if a.count~=b.count then return (a.count or math.huge)<(b.count or math.huge) end
+  if a.ping~=b.ping then return (a.ping or math.huge)<(b.ping or math.huge) end
   return first(a,b)
  end) end
  latestRows=rows
@@ -905,8 +943,8 @@ local function refresh(trigger)
   b.LayoutOrder=n b.TextXAlignment=Enum.TextXAlignment.Right b.TextColor3=rgb(255,201,74)
   make("UIPadding",b,{PaddingRight=UDim.new(0,12)})
   ui.title(b,r.name or r.label,px(12,6),U(1,-115,0,21),14)
-  local kind=r.source=="RK" and "RealKid token" or r.source=="Q" and "Quantum token" or "Roblox UUID"
-  ui.title(b,(r.count or "?").." người   ·   "..age.."   ·   "..kind,px(12,29),U(1,-112,0,20),12,rgb(183,198,219))
+  local kind=r.source=="RK" and "RealKid token" or r.source=="Q" and "Quantum token" or r.source=="Q+RK" and "Quantum + RealKid" or r.transport=="ServerBrowser" and "Teddy server browser" or "Roblox UUID"
+  ui.title(b,(r.count or "?").." người   ·   "..(r.ping and r.ping.."ms" or "ping ?").."   ·   "..age.."   ·   "..kind,px(12,29),U(1,-112,0,20),12,rgb(183,198,219))
  end
  if trigger=="random" or trigger=="least" or trigger=="target" then
   local candidates={}
@@ -916,6 +954,7 @@ local function refresh(trigger)
   if trigger=="least" then
    table.sort(candidates,function(a,b)
     if a.count~=b.count then return (a.count or math.huge)<(b.count or math.huge) end
+    if a.ping~=b.ping then return (a.ping or math.huge)<(b.ping or math.huge) end
     return first(a,b)
    end)
   elseif trigger=="random" then
@@ -932,7 +971,7 @@ local function refresh(trigger)
   local chain,last,count=nil,nil,0
   for _,r in ipairs(rows) do
    if not seen[r.id] and (r.t or mode==4) then
-    local candidate={id=r.id,rawId=r.rawId,token=r.token,joinId=r.joinId,transport=r.transport,t=r.t,count=r.count,source=r.source,label=r.label,rev=rev}
+    local candidate={id=r.id,rawId=r.rawId,token=r.token,joinId=r.joinId,transport=r.transport,t=r.t,count=r.count,ping=r.ping,source=r.source,label=r.label,rev=rev}
     if last then last.nextRow=candidate else chain=candidate end
     last=candidate
     count=count+1
@@ -1060,7 +1099,7 @@ local function note(p,text,y,h)
  t.TextWrapped=true t.Font=Enum.Font.GothamMedium
  return t
 end
-note(ui.network,"QuantumOnyx quét đủ 13 event endpoint; RealKid dùng query riêng cho từng target. Server công khai sử dụng danh sách của Roblox.",73,74)
+note(ui.network,"QuantumOnyx quét đủ 13 event endpoint; RealKid dùng query riêng theo bảng target của RealKid Hop. Server công khai dùng danh sách Roblox và ưu tiên ReplicatedStorage.__ServerBrowser như Teddy.",73,74)
 field(ui.network,"Mở Auto Hop",156,function() ui.showPage(2) end,"search",true)
 field(ui.network,"Hop mục tiêu ngay",203,function()
  if running or pending then status.Text="Đang có tác vụ khác" return end
@@ -1107,7 +1146,7 @@ field(ui.jobBox,"Vào máy chủ",105,function()
  if not valid(id) then status.Text="Job ID không hợp lệ" return end
  if id==game.JobId:lower() then status.Text="Bạn đang ở máy chủ này" return end
  if running or pending then status.Text="Đang có tác vụ khác" return end
- reset() join({id=id})
+  reset() join({id=id,transport="ServerBrowser"})
 end,"play",true)
 field(ui.jobBox,"Hop ngẫu nhiên",153,function()
  if running or pending then status.Text="Đang có tác vụ khác" return end
