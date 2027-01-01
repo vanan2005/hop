@@ -127,16 +127,19 @@ local function buildUI()
  end
  local shell=round(box(screen,px(0,0),px(1,1),rgb(255,255,255),preferences.glass),21)
  shell.Visible=false
- make("UIGradient",shell,{Rotation=58,Color=ColorSequence.new(rgb(46,53,69),rgb(9,14,23))})
+ make("UIGradient",shell,{Rotation=58,Color=ColorSequence.new(rgb(37,49,69),rgb(8,11,21))})
  local rim=make("UIStroke",shell,{Thickness=1.2,Color=pale,Transparency=.57})
  make("UIGradient",rim,{Rotation=37,Color=ColorSequence.new(rgb(243,246,255),rgb(68,77,98))})
  local light=round(box(shell,px(0,0),U(1,0,1,0),rgb(229,241,255),.87),21)
- make("UIGradient",light,{Rotation=64,Transparency=NumberSequence.new(0,1)})
+ make("UIGradient",light,{Rotation=64,Color=ColorSequence.new(rgb(166,208,255),rgb(253,248,242)),Transparency=NumberSequence.new(0,1)})
  pcall(function()
   local blur=Instance.new("UIBlur")
   blur.Strength=Enum.UIBlurStrength.Medium
   blur.Enabled=true blur.Parent=shell
  end)
+ local shine=round(box(shell,px(0,0),U(1,0,1,0),rgb(255,217,155),.93),21)
+ make("UIGradient",shine,{Rotation=124,Transparency=NumberSequence.new(0,1)})
+
  local scale=make("UIScale",shell,{Scale=1})
  local panel=make("CanvasGroup",shell,{Size=U(1,0,1,0),BackgroundTransparency=1,GroupTransparency=1,ZIndex=2})
  local function control(parent,label,pos,size,fn,icon,accent)
@@ -226,38 +229,60 @@ local function buildUI()
   serial=serial+1
   if activeTween then activeTween:Cancel() end
  end)
- title(panel,"ANDEPZAI",px(62,5),px(146,23),16)
- title(panel,"SERVER HOP",px(62,26),px(145,16),11,muted)
- control(panel,"",U(1,-96,0,6),px(38,38),fold,"hide")
- control(panel,"",U(1,-50,0,6),px(38,38),function() screen:Destroy() end,"close")
- local status=title(panel,"Chọn một sự kiện để xem máy chủ",U(0,18,1,-41),U(1,-36,0,38),13,muted)
+ local rail=round(box(panel,px(8,8),U(0,154,1,-16),rgb(9,13,23),.18),16)
+ title(rail,"ANDEPZAI",px(48,3),px(103,21),15)
+ title(rail,"HOP   /   ADZ",px(49,23),px(103,15),10,gold)
+ local lights=box(panel,U(0,23,1,-35),px(65,16),ink,1)
+ for i,c in ipairs({rgb(48,209,88),rgb(255,83,81),rgb(255,202,40)}) do
+  local dot=round(box(lights,px((i-1)*20,2),px(12,12),c),6)
+  make("UIStroke",dot,{Color=c,Transparency=.8,Thickness=2})
+  round(box(dot,px(3,2),px(5,2),pale,.55),1)
+ end
+ local strip=round(box(panel,U(1,-100,0,9),px(88,40),rgb(220,232,255),.91),20)
+ for i,k in ipairs({"hide","close"}) do
+  local action=i==1 and fold or function() screen:Destroy() end
+  local b=control(strip,"",px(3+(i-1)*44,1),px(38,38),action,k)
+  b.BackgroundTransparency=1
+ end
+ local section=title(panel,"",px(178,6),px(245,28),18)
+ local sub=title(panel,"",px(178,33),px(396,17),12,muted)
+ local status=title(panel,"Chọn sự kiện để xem máy chủ",U(0,180,1,-46),U(1,-195,0,41),13,muted)
  status.TextWrapped=true
- round(box(panel,U(0,16,1,-43),U(1,-32,0,1),muted,.8),1)
+ local line=box(panel,U(0,178,1,-48),U(1,-196,0,1),muted,.78)
  local function pane(p) return box(p,px(0,0),U(1,0,1,0),ink,1) end
- local tabs,pages={},{}
- local hints={"Chọn sự kiện để xem máy chủ","Chọn mục tiêu và vũ khí","Tùy chỉnh máy chủ và giao diện"}
- local last=1
- local bar=round(box(panel,px(14,92),U(1/3,-16,0,3),gold),3)
+ local names={"Auto Hop","Máy chủ","Trang bị","Vật phẩm","Cài đặt"}
+ local subtitles={"Lọc sự kiện và chọn máy chủ phù hợp","Thông tin phiên và vào bằng Job ID","Vũ khí và chế độ đánh boss gần","Chọn mục tiêu và xem điều kiện","Máy chủ, nền kính và chuyển động"}
+ local hints={status.Text,"Chỉ nhập Job ID của cùng bản đồ","Chọn vũ khí trước khi bật đánh boss","Chọn vật phẩm hoặc nhiệm vụ","Các thay đổi giao diện được lưu tự động"}
+ local captions={}
+ local tabs,pages,last,wide={}, {},1,true
+ local nav=box(panel,px(15,77),px(140,260),ink,1)
+ local bar=round(box(nav,px(0,0),px(3,36),gold),2)
+ bar.ZIndex=3
  local function showPage(n)
   hints[last]=status.Text last=n status.Text=hints[n]
+  section.Text=names[n] sub.Text=subtitles[n]
   for i,b in ipairs(tabs) do
-   pages[i].Visible=n==i
-   b.TextColor3=n==i and gold or muted
-   b.BackgroundTransparency=n==i and .32 or 1
+   pages[i].Visible=i==n
+   captions[i].TextColor3=i==n and gold or muted
+   b.BackgroundTransparency=i==n and .25 or 1
   end
-  local p=pages[n]
-  p.Position=px(14,114)
-  ease(p,.24,{Position=px(14,104)})
-  ease(bar,.2,{Position=U((n-1)/3,14-(n-1)*8,0,92)})
+  local x,y=wide and 178 or 14,wide and 65 or 110
+  pages[n].Position=px(x+8,y)
+  ease(pages[n],.22,{Position=px(x,y)})
+  ease(bar,.2,{Position=wide and px(0,6+(n-1)*51) or U((n-1)/5,4,0,41)})
  end
- for i,s in ipairs({"Hop server","Lấy vật phẩm","Cài đặt"}) do
+ for i,s in ipairs(names) do
   local n=i
-  tabs[i]=control(panel,s,U((i-1)/3,14-(i-1)*8,0,51),U(1/3,-16,0,39),function() showPage(n) end)
-  pages[i]=pane(panel)
-  pages[i].Size=U(1,-28,1,-154)
+  local b=control(nav,"",px(0,0),px(140,46),function() showPage(n) end)
+  glyph(b,({"auto","hop","blade","task","source"})[i],gold)
+  captions[i]=title(b,s,px(40,0),U(1,-42,1,0),14)
+  tabs[i]=b pages[i]=pane(panel)
  end
- local hop,quest,setup=table.unpack(pages)
+ local hop,manual,farm,quest,setup=table.unpack(pages)
  local settings,appearance=pane(setup),pane(setup)
+ local info,jobBox=pane(manual),pane(manual)
+ local gear,battle=pane(farm),pane(farm)
+ local goals=pane(quest)
  local function scroll(parent)
   local o=make("ScrollingFrame",parent,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=gold,AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=px(0,0),Size=U(1,0,1,0),ScrollingDirection=Enum.ScrollingDirection.Y})
   make("UIListLayout",o,{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
@@ -267,16 +292,16 @@ local function buildUI()
  local heading=title(results,"Máy chủ phù hợp",px(14,5),U(1,-28,0,28),15)
  local list=scroll(results)
  list.Position=px(10,39) list.Size=U(1,-20,1,-49)
- local empty=title(results,"Chưa tải danh sách",px(16,44),U(1,-32,1,-55),14,muted)
+ local empty=title(results,"Chọn sự kiện để tải danh sách hoặc chọn nhanh bên dưới.",px(16,44),U(1,-32,1,-55),14,muted)
  empty.TextWrapped=true
  empty.TextYAlignment=Enum.TextYAlignment.Top
- local gear,detail=pane(quest),round(box(quest,px(0,0),px(1,1),rgb(10,15,24),.16),14)
+ local detail=round(box(quest,px(0,0),px(1,1),rgb(10,15,24),.16),14)
  local itemTitle=title(detail,"",px(14,7),U(1,-28,0,26),17,gold)
  local steps=title(detail,"",px(14,36),U(1,-28,1,-94),14,pale)
  steps.TextWrapped=true steps.TextYAlignment=Enum.TextYAlignment.Top steps.Font=Enum.Font.GothamMedium
  local overlay=round(box(panel,px(7,6),U(1,-14,1,-12),rgb(17,23,35),0),16)
  overlay.ZIndex=8 overlay.Active=true overlay.Visible=false
- local caption=title(overlay,"",px(16,7),U(1,-75,0,36),17)
+ local caption=title(overlay,"",px(57,7),U(1,-110,0,36),17)
  control(overlay,"",U(1,-50,0,6),px(39,37),function() overlay.Visible=false end,"close")
  local options=scroll(overlay)
  options.Position=px(14,52) options.Size=U(1,-28,1,-64)
@@ -296,8 +321,8 @@ local function buildUI()
  end
  local function resize()
   local v=screen.AbsoluteSize
-  local wide=v.X>v.Y*1.15
-  local w,h=wide and 684 or 400,wide and 406 or 637
+  wide=v.X>v.Y*1.15
+  local w,h=wide and 754 or 420,wide and 386 or 686
   shell.Size=px(w,h)
   zoom=preferences.size*math.max(.1,math.min(1.14,(v.X-18)/w,(v.Y-12)/h))
   shell.AnchorPoint=Vector2.new(32/w,25/h)
@@ -306,18 +331,38 @@ local function buildUI()
   shell.BackgroundTransparency=preferences.glass
   fullSize=px(39*zoom,39*zoom)
   snap(phase=="open" or phase=="flying" or phase=="opening")
-  settings.Size=wide and U(.5,-8,1,0) or U(1,0,0,244)
-  appearance.Position=wide and U(.5,8,0,0) or px(0,246)
-  appearance.Size=wide and U(.5,-8,1,0) or U(1,0,0,237)
-  for _,left in ipairs({filters,gear}) do left.Size=wide and px(254,252) or U(1,0,0,252) end
-  for _,right in ipairs({results,detail}) do
-   right.Position=wide and px(266,0) or px(0,260)
-   right.Size=wide and U(1,-266,1,0) or U(1,0,1,-260)
+  rail.Size=wide and U(0,154,1,-16) or px(154,44)
+  section.Visible=wide sub.Visible=wide
+  lights.Position=wide and U(0,26,1,-39) or U(0,14,1,-33)
+  line.Position=U(0,wide and 178 or 14,1,-48)
+  line.Size=U(1,wide and -196 or -28,0,1)
+  status.Position=U(0,wide and 180 or 84,1,-46)
+  status.Size=U(1,wide and -195 or -98,0,41)
+  nav.Position=wide and px(15,77) or px(9,55)
+  nav.Size=wide and px(140,260) or U(1,-18,0,46)
+  bar.Size=wide and px(3,35) or U(.2,-8,0,3)
+  for i,b in ipairs(tabs) do
+   b.Position=wide and px(0,(i-1)*51) or U((i-1)*.2,0,0,0)
+   b.Size=wide and px(140,46) or U(.2,-2,0,40)
+   captions[i].TextSize=wide and 14 or 12
+   captions[i].Position=px(wide and 40 or 0,0)
+   captions[i].Size=U(1,wide and -42 or 0,1,0)
+   captions[i].TextXAlignment=wide and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
+   for _,o in ipairs(b:GetChildren()) do if o:IsA("Frame") then o.Visible=wide end end
+   pages[i].Size=wide and U(1,-194,1,-123) or U(1,-28,1,-164)
   end
+  for i,left in ipairs({filters,goals,info,gear,settings}) do
+   local right=({results,detail,jobBox,battle,appearance})[i]
+   local width=i<=2 and 241 or 265
+   left.Size=wide and U(0,width,1,0) or U(1,0,0,251)
+   right.Position=wide and px(width+13,0) or px(0,259)
+   right.Size=wide and U(1,-width-13,1,0) or U(1,0,1,-259)
+  end
+  showPage(last)
  end
  screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
- resize() showPage(1)
- return {fold=fold,showPage=showPage,appearance=appearance,fallback=fallback,badge=badge,status=status,control=control,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize}
+ resize()
+ return {info=info,jobBox=jobBox,battle=battle,goals=goals,fold=fold,showPage=showPage,appearance=appearance,fallback=fallback,badge=badge,status=status,control=control,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize}
 end
 local ui=buildUI()
 local control,status,badge,list=ui.control,ui.status,ui.badge,ui.list
@@ -532,6 +577,14 @@ local function draw()
  event.Text=mode==4 and "Máy chủ công khai" or labels[index+1]
  source.Text=modes[mode]
 end
+local quick=make("Frame",ui.empty,{Size=U(1,0,0,130),Position=px(0,55),BackgroundTransparency=1})
+for i,id in ipairs({3,5,6}) do
+ local key=id
+ control(quick,labels[key+1],px(0,(i-1)*44),U(1,0,0,39),function()
+  if running or pending or busy then return end
+  reset() index=key mode=1 draw() refresh(false)
+ end,"event")
+end
 label(ui.filters,"SỰ KIỆN CẦN TÌM",0)
 event=field(ui.filters,"",23,function()
  if running then status.Text="Dừng nhiệm vụ trước" return end
@@ -599,6 +652,41 @@ preference("size","Kích thước",22,{.8,.9,1},{"80%","90%","100%"},"event")
 preference("glass","Nền kính",75,{.06,.19,.32},{"Đậm","Vừa","Trong"},"source")
 preference("speed","Chuyển động",128,{.65,1,1.3},{"Nhanh","Vừa","Chậm"},"auto")
 field(ui.appearance,"Thu gọn về logo",181,ui.fold,"hide")
+local function note(p,text,y,h)
+ local t=ui.title(p,text,px(4,y),U(1,-8,0,h),13,rgb(190,202,219))
+ t.TextWrapped=true t.Font=Enum.Font.GothamMedium
+ return t
+end
+label(ui.info,"MÁY CHỦ HIỆN TẠI",0)
+note(ui.info,"Place ID   "..tostring(game.PlaceId).."\n"..tostring(game.JobId),22,64)
+field(ui.info,"Sao chép Job ID",94,function()
+ local ok=pcall(function() setclipboard(game.JobId) end)
+ status.Text=ok and "Đã sao chép Job ID" or "Không hỗ trợ sao chép"
+end,"source")
+field(ui.info,"Tìm server ít người",149,function()
+ if running or pending then status.Text="Đang có tác vụ khác" return end
+ reset() mode=4 low=true sortButton.Text=sorts[2] draw() ui.showPage(1) refresh(false)
+end,"hop")
+note(ui.info,"Mở danh sách công khai để chọn máy chủ.",199,44)
+label(ui.jobBox,"HOP THỦ CÔNG",0)
+local entry=make("TextBox",ui.jobBox,{Position=px(0,24),Size=U(1,0,0,69),PlaceholderText="Dán Job ID vào đây",ClearTextOnFocus=false,Text="",TextWrapped=true,TextSize=14,Font=Enum.Font.GothamMedium,BackgroundColor3=rgb(13,19,31),TextColor3=rgb(239,243,252),BorderSizePixel=0})
+make("UICorner",entry,{CornerRadius=UDim.new(0,12)})
+field(ui.jobBox,"Vào máy chủ",105,function()
+ local id=entry.Text:match("^%s*(.-)%s*$"):lower()
+ if not valid(id) then status.Text="Job ID không hợp lệ" return end
+ if id==game.JobId:lower() then status.Text="Bạn đang ở máy chủ này" return end
+ if running or pending then status.Text="Đang có tác vụ khác" return end
+ reset() join({id=id})
+end,"play",true)
+note(ui.jobBox,"Dùng Job ID của server cùng Sea. Auto Hop sẽ dừng khi bạn vào thủ công.",156,73)
+label(ui.battle,"BOSS GẦN NHÂN VẬT",0)
+note(ui.battle,"Dùng vũ khí đã chọn trong phạm vi 12 stud. Chế độ này dừng khi bạn bắt đầu nhiệm vụ.",24,72)
+field(ui.battle,"Tìm Rip Indra",108,function()
+ if not running and not pending then reset() mode=1 index=1 draw() ui.showPage(1) refresh(false) end
+end,"event")
+field(ui.battle,"Tìm Dough King",162,function()
+ if not running and not pending then reset() mode=1 index=2 draw() ui.showPage(1) refresh(false) end
+end,"event")
 local selected,weaponButton,combatButton
 local enabled=false
 local bosses={["rip_indra"]=true,["rip_indra True Form"]=true,["Dough King"]=true,Longma=true,Urban=true,Deandre=true,Diablo=true,["Factory Core"]=true,Core=true}
@@ -616,8 +704,9 @@ local function tools()
  table.sort(names)
  return names,found
 end
-label(ui.gear,"TRANG BỊ",73)
-weaponButton=field(ui.gear,"Chọn vũ khí",96,function()
+label(ui.gear,"VŨ KHÍ ĐANG DÙNG",0)
+note(ui.gear,"Chọn một trang bị từ túi đồ hoặc nhân vật. Trang bị được dùng chung cho mục Vật phẩm.",77,67)
+weaponButton=field(ui.gear,"Chọn vũ khí",24,function()
  local names,items=tools()
  if #names==0 then status.Text="Không tìm thấy vũ khí trong túi" return end
  ui.choose("Chọn trang bị",names,table.find(names,selected),function(i)
@@ -967,12 +1056,14 @@ local function paint()
  ui.steps.Text=descriptions[choice]
  related.Text="Tìm server • "..labels[hints[choice]+1]
 end
-label(ui.gear,"VẬT PHẨM / NHIỆM VỤ",0)
-picker=field(ui.gear,"",22,function()
+label(ui.goals,"VẬT PHẨM / NHIỆM VỤ",0)
+field(ui.goals,"Đổi vũ khí",85,function() ui.showPage(3) end,"blade")
+label(ui.goals,"SỰ KIỆN LIÊN QUAN",153)
+picker=field(ui.goals,"",22,function()
  if running then status.Text="Dừng nhiệm vụ trước" return end
  ui.choose("Chọn mục tiêu",jobs,choice,function(i) choice=i paint() status.Text="Đã chọn "..jobs[i] end)
 end,"task")
-related=field(ui.gear,"",204,function()
+related=field(ui.goals,"",178,function()
  if running then status.Text="Dừng nhiệm vụ trước" return end
  reset() index=hints[choice] mode=1 draw() ui.showPage(1) refresh(false)
 end,"hop")
