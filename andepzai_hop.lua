@@ -79,11 +79,12 @@ pcall(function()
    preferences[k]=math.clamp(v[k],lo,hi)
   end
  end
+ if type(v)=="table" then preferences.saved=v end
 end)
 local function buildUI()
  local U=UDim2.new
  local tween=game:GetService("TweenService")
- local gold,ink,pale,muted=rgb(255,211,74),rgb(19,23,32),rgb(242,245,251),rgb(166,180,201)
+ local gold,ink,pale,muted=rgb(255,201,74),rgb(19,23,32),rgb(242,245,251),rgb(166,180,201)
  local function ease(o,t,props)
   tween:Create(o,TweenInfo.new(t,Enum.EasingStyle.Quart,Enum.EasingDirection.Out),props):Play()
  end
@@ -115,6 +116,12 @@ local function buildUI()
   dual={{2,2,17,17},{3,17,18,2},{2,12,8,18},{12,18,18,12}},
   torch={{8,18,12,18},{10,18,10,11},{6,11,14,11},{6,11,5,6},{5,6,11,1},{11,1,15,7},{15,7,14,11}}
  }
+ paths.server={{2,3,18,3},{18,3,18,8},{18,8,2,8},{2,8,2,3},{2,12,18,12},{18,12,18,17},{18,17,2,17},{2,17,2,12},{5,5,5,6},{5,14,5,15}}
+ paths.search={{4,4,8,2},{8,2,13,4},{13,4,15,9},{15,9,13,13},{13,13,8,15},{8,15,4,13},{4,13,2,8},{2,8,4,4},{13,13,18,18}}
+ paths.list={{2,4,3,4},{7,4,18,4},{2,10,3,10},{7,10,18,10},{2,16,3,16},{7,16,18,16}}
+ paths.bell={{3,15,17,15},{3,15,5,11},{5,11,5,6},{5,6,8,3},{8,3,12,3},{12,3,15,6},{15,6,15,11},{15,11,17,15},{9,18,11,18}}
+ paths.swords=paths.dual
+ paths.settings={{7,2,13,2},{13,2,18,9},{18,9,14,17},{14,17,6,17},{6,17,2,9},{2,9,7,2},{7,10,10,7},{10,7,13,10},{13,10,10,13},{10,13,7,10}}
  local function glyph(parent,name,color)
   local base=box(parent,U(0,11,.5,-10),px(20,20),ink,1)
   for _,l in ipairs(paths[name]) do
@@ -127,7 +134,7 @@ local function buildUI()
  end
  local shell=round(box(screen,px(0,0),px(1,1),rgb(255,255,255),preferences.glass),21)
  shell.Visible=false
- make("UIGradient",shell,{Rotation=58,Color=ColorSequence.new(rgb(37,49,69),rgb(8,11,21))})
+ make("UIGradient",shell,{Rotation=58,Color=ColorSequence.new(rgb(25,30,41),rgb(9,12,18))})
  local rim=make("UIStroke",shell,{Thickness=1.2,Color=pale,Transparency=.57})
  make("UIGradient",rim,{Rotation=37,Color=ColorSequence.new(rgb(243,246,255),rgb(68,77,98))})
  local light=round(box(shell,px(0,0),U(1,0,1,0),rgb(229,241,255),.87),21)
@@ -143,7 +150,7 @@ local function buildUI()
  local scale=make("UIScale",shell,{Scale=1})
  local panel=make("CanvasGroup",shell,{Size=U(1,0,1,0),BackgroundTransparency=1,GroupTransparency=1,ZIndex=2})
  local function control(parent,label,pos,size,fn,icon,accent)
-  local o=round(make("TextButton",parent,{Text=label,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=true,TextColor3=accent and ink or pale,BackgroundColor3=accent and gold or rgb(52,63,84),BackgroundTransparency=accent and 0 or .32,BorderSizePixel=0,AutoButtonColor=false}),11)
+  local o=round(make("TextButton",parent,{Text=label,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=true,TextColor3=accent and ink or pale,BackgroundColor3=accent and gold or rgb(43,50,65),BackgroundTransparency=accent and 0 or .32,BorderSizePixel=0,AutoButtonColor=false}),11)
   if icon then
    local g=glyph(o,icon,accent and ink or gold)
    if label=="" and (icon=="hide" or icon=="close") then g.Position=U(.5,-10,.5,-10)
@@ -156,7 +163,7 @@ local function buildUI()
   local stroke=make("UIStroke",o,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=gold,Transparency=1,Thickness=1.4})
   local function press(down)
    ease(stroke,.14,{Transparency=down and .1 or 1})
-   ease(o,.16,{BackgroundColor3=down and (accent and rgb(255,236,161) or rgb(83,93,110)) or (accent and gold or rgb(52,63,84))})
+   ease(o,.16,{BackgroundColor3=down and (accent and rgb(255,236,161) or rgb(83,93,110)) or (accent and gold or rgb(43,50,65))})
   end
   o.MouseButton1Down:Connect(function() press(true) end)
   o.MouseButton1Up:Connect(function() press(false) end)
@@ -250,41 +257,57 @@ local function buildUI()
  status.TextWrapped=true
  local line=box(panel,U(0,178,1,-48),U(1,-196,0,1),muted,.78)
  local function pane(p) return box(p,px(0,0),U(1,0,1,0),ink,1) end
- local names={"Auto Hop","Máy chủ","Trang bị","Vật phẩm","Cài đặt"}
- local subtitles={"Lọc sự kiện và chọn máy chủ phù hợp","Thông tin phiên và vào bằng Job ID","Vũ khí và chế độ đánh boss gần","Chọn mục tiêu và xem điều kiện","Máy chủ, nền kính và chuyển động"}
- local hints={status.Text,"Chỉ nhập Job ID của cùng bản đồ","Chọn vũ khí trước khi bật đánh boss","Chọn vật phẩm hoặc nhiệm vụ","Các thay đổi giao diện được lưu tự động"}
+ local names={"Server","Auto Hop","Farm","Hop thủ công","Thông báo","Cài đặt"}
+ local subtitles={"Phiên hiện tại và nguồn dữ liệu","Chọn sự kiện và tìm máy chủ","Trang bị, boss và vật phẩm","Vào máy chủ bằng Job ID","Nhật ký phiên hiện tại","Máy chủ và giao diện"}
+ local hints={"Thông tin máy chủ hiện tại",status.Text,"Chọn vũ khí trước khi bắt đầu","Chỉ nhập Job ID của cùng bản đồ","Chỉ lưu trong phiên này","Thay đổi tự áp dụng"}
  local captions={}
- local tabs,pages,last,wide={}, {},1,true
- local nav=box(panel,px(15,77),px(140,260),ink,1)
+ local tabs,pages,last,wide={}, {},2,true
+ local nav=box(panel,px(15,63),px(140,270),ink,1)
  local bar=round(box(nav,px(0,0),px(3,36),gold),2)
  bar.ZIndex=3
+ local symbols={"server","search","swords","list","bell","settings"}
+ local icons={}
  local function showPage(n)
   hints[last]=status.Text last=n status.Text=hints[n]
   section.Text=names[n] sub.Text=subtitles[n]
   for i,b in ipairs(tabs) do
    pages[i].Visible=i==n
    captions[i].TextColor3=i==n and gold or muted
-   b.BackgroundTransparency=i==n and .25 or 1
+   b.BackgroundTransparency=i==n and .15 or 1
   end
   local x,y=wide and 178 or 14,wide and 65 or 110
   pages[n].Position=px(x+8,y)
   ease(pages[n],.22,{Position=px(x,y)})
-  ease(bar,.2,{Position=wide and px(0,6+(n-1)*51) or U((n-1)/5,4,0,41)})
+  ease(bar,.2,{Position=wide and px(0,4+(n-1)*45) or U((n-1)/6,4,0,42)})
  end
  for i,s in ipairs(names) do
   local n=i
-  local b=control(nav,"",px(0,0),px(140,46),function() showPage(n) end)
-  glyph(b,({"auto","hop","blade","task","source"})[i],gold)
+  local b=control(nav,"",px(0,0),px(140,41),function() showPage(n) end)
+  local icon=glyph(b,symbols[i],gold)
+  icons[i]=icon
+  local asset=({[2]="10734943674",[3]="10734975692"})[i]
+  if asset then
+   local img=make("ImageLabel",icon,{BackgroundTransparency=1,Size=U(1,0,1,0),Image="rbxassetid://"..asset,ImageColor3=gold})
+   local function sync()
+    for _,o in ipairs(icon:GetChildren()) do if o:IsA("Frame") then o.Visible=not img.IsLoaded end end
+   end
+   img:GetPropertyChangedSignal("IsLoaded"):Connect(sync) sync()
+  end
   captions[i]=title(b,s,px(40,0),U(1,-42,1,0),14)
   tabs[i]=b pages[i]=pane(panel)
  end
- local hop,manual,farm,quest,setup=table.unpack(pages)
+ local server,hop,farm,manual,log,setup=table.unpack(pages)
  local settings,appearance=pane(setup),pane(setup)
- local info,jobBox=pane(manual),pane(manual)
+ local info,network=pane(server),pane(server)
+ local jobBox,shortcuts=pane(manual),pane(manual)
  local gear,battle=pane(farm),pane(farm)
- local goals=pane(quest)
+ local function farmView(items)
+  gear.Visible=not items battle.Visible=not items
+ end
+ local goals=pane(farm)
+ local quest=farm
  local function scroll(parent)
-  local o=make("ScrollingFrame",parent,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=gold,AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=px(0,0),Size=U(1,0,1,0),ScrollingDirection=Enum.ScrollingDirection.Y})
+  local o=make("ScrollingFrame",parent,{Active=true,ScrollingEnabled=true,BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=5,ScrollBarImageColor3=gold,AutomaticCanvasSize=Enum.AutomaticSize.None,CanvasSize=px(0,0),Size=U(1,0,1,0),ScrollingDirection=Enum.ScrollingDirection.Y})
   make("UIListLayout",o,{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
   return o
  end
@@ -296,27 +319,100 @@ local function buildUI()
  empty.TextWrapped=true
  empty.TextYAlignment=Enum.TextYAlignment.Top
  local detail=round(box(quest,px(0,0),px(1,1),rgb(10,15,24),.16),14)
+ local function switchFarm(toItems)
+  farmView(toItems)
+  detail.Visible=toItems goals.Visible=toItems
+ end
+ switchFarm(false)
+ local history=scroll(log)
+ local records={}
+ status:GetPropertyChangedSignal("Text"):Connect(function()
+  local msg=status.Text
+  if msg=="" or msg:find("Đang tải ",1,true) or msg==records[1] then return end
+  table.insert(records,1,msg)
+  if #records>30 then table.remove(records) end
+  for _,row in ipairs(history:GetChildren()) do if row:IsA("TextLabel") then row:Destroy() end end
+  for i,text in ipairs(records) do
+   local line=title(history,text,px(0,0),U(1,-12,0,39),13,i==1 and gold or muted)
+   line.LayoutOrder=i line.TextWrapped=true
+  end
+  history.CanvasSize=px(0,#records*45)
+ end)
  local itemTitle=title(detail,"",px(14,7),U(1,-28,0,26),17,gold)
  local steps=title(detail,"",px(14,36),U(1,-28,1,-94),14,pale)
  steps.TextWrapped=true steps.TextYAlignment=Enum.TextYAlignment.Top steps.Font=Enum.Font.GothamMedium
- local overlay=round(box(panel,px(7,6),U(1,-14,1,-12),rgb(17,23,35),0),16)
+ local overlay=round(box(panel,px(7,6),U(1,-14,1,-12),rgb(16,20,27),0),16)
  overlay.ZIndex=8 overlay.Active=true overlay.Visible=false
- local caption=title(overlay,"",px(57,7),U(1,-110,0,36),17)
- control(overlay,"",U(1,-50,0,6),px(39,37),function() overlay.Visible=false end,"close")
+ local caption=title(overlay,"",px(58,6),U(1,-118,0,38),17)
+ local query=round(make("TextBox",overlay,{Position=px(14,48),Size=U(1,-28,0,41),PlaceholderText="Tìm theo tên…",Text="",ClearTextOnFocus=false,TextSize=15,Font=Enum.Font.GothamMedium,BackgroundColor3=rgb(34,40,52),TextColor3=pale,PlaceholderColor3=muted,BorderSizePixel=0}),10)
  local options=scroll(overlay)
- options.Position=px(14,52) options.Size=U(1,-28,1,-64)
- local function choose(name,labels,current,onPick)
+ options.Position=px(14,99) options.Size=U(1,-28,1,-159)
+ local page,count,items,selected,callback=1,0,{},0,nil
+ local indicator=title(overlay,"",U(.5,-64,1,-52),px(128,40),14,muted)
+ indicator.TextXAlignment=Enum.TextXAlignment.Center
+ local function dismiss()
+  overlay.Visible=false
+  callback=nil
+  if query:IsFocused() then query:ReleaseFocus() end
+ end
+ control(overlay,"",U(1,-51,0,5),px(40,38),dismiss,"close")
+ local touch,startPoint,blockUntil=nil,nil,0
+ local function render()
   for _,b in ipairs(options:GetChildren()) do if b:IsA("TextButton") then b:Destroy() end end
-  caption.Text=name
-  for i,s in ipairs(labels) do
-   local n=i
-   local btn=control(options,s,px(0,0),U(1,-7,0,48),function()
-    overlay.Visible=false onPick(n)
-   end,nil,i==current)
-   btn.LayoutOrder=i
+  local find=query.Text:lower():match("^%s*(.-)%s*$")
+  local matches={}
+  for i,s in ipairs(items) do if s:lower():find(find,1,true) then matches[#matches+1]=i end end
+  count=math.max(1,math.ceil(#matches/4))
+  page=math.max(1,math.min(page,count))
+  indicator.Text=#matches==0 and "Không tìm thấy" or page.." / "..count
+  local rows=0
+  for j=(page-1)*4+1,math.min(page*4,#matches) do
+   local id=matches[j]
+   local btn=control(options,items[id],px(0,0),U(1,-9,0,44),function()
+    if os.clock()<blockUntil or (touch and math.abs(touch.Position.Y-startPoint.Y)>25) then return end
+    local pick=callback
+    if not pick then return end
+    dismiss()
+    pick(id)
+   end,nil,id==selected)
+   rows=rows+1 btn.LayoutOrder=rows
   end
+  options.CanvasSize=px(0,rows*50)
   options.CanvasPosition=Vector2.zero
-  overlay.Visible=true overlay.Position=px(7,20)
+ end
+ local function turn(delta)
+  if page+delta>=1 and page+delta<=count then page=page+delta render() end
+ end
+ control(overlay,"‹  Trước",U(0,14,1,-52),px(108,41),function()turn(-1)end)
+ control(overlay,"Sau  ›",U(1,-122,1,-52),px(108,41),function()turn(1)end)
+ local inputService=game:GetService("UserInputService")
+ local began=inputService.InputBegan:Connect(function(input)
+  if not overlay.Visible or input.UserInputType~=Enum.UserInputType.Touch then return end
+  local point,origin,size=input.Position,options.AbsolutePosition,options.AbsoluteSize
+  if point.X>=origin.X and point.X<=origin.X+size.X and point.Y>=origin.Y and point.Y<=origin.Y+size.Y then
+   touch=input startPoint=point
+  end
+ end)
+ local ended=inputService.InputEnded:Connect(function(input)
+  if touch~=input then return end
+  touch=nil
+  if not overlay.Visible then return end
+  local dx,dy=input.Position.X-startPoint.X,input.Position.Y-startPoint.Y
+  if math.abs(dy)>34 and math.abs(dy)>math.abs(dx) then
+   blockUntil=os.clock()+.18
+   turn(dy<0 and 1 or -1)
+  end
+ end)
+ screen.Destroying:Connect(function() began:Disconnect() ended:Disconnect() end)
+ query:GetPropertyChangedSignal("Text"):Connect(function()
+  if callback then page=1 render() end
+ end)
+ local function choose(name,labels,current,onPick)
+  touch=nil blockUntil=0 callback=nil query.Text=""
+  caption.Text=name items=labels selected=current or 0 callback=onPick
+  page=math.max(1,math.ceil(selected/4))
+  render()
+  overlay.Visible=true overlay.Position=px(7,17)
   ease(overlay,.2,{Position=px(7,6)})
  end
  local function resize()
@@ -338,21 +434,23 @@ local function buildUI()
   line.Size=U(1,wide and -196 or -28,0,1)
   status.Position=U(0,wide and 180 or 84,1,-46)
   status.Size=U(1,wide and -195 or -98,0,41)
-  nav.Position=wide and px(15,77) or px(9,55)
-  nav.Size=wide and px(140,260) or U(1,-18,0,46)
-  bar.Size=wide and px(3,35) or U(.2,-8,0,3)
+  nav.Position=wide and px(15,60) or px(9,55)
+  nav.Size=wide and px(140,270) or U(1,-18,0,46)
+  bar.Size=wide and px(3,35) or U(1/6,-8,0,3)
   for i,b in ipairs(tabs) do
-   b.Position=wide and px(0,(i-1)*51) or U((i-1)*.2,0,0,0)
-   b.Size=wide and px(140,46) or U(.2,-2,0,40)
-   captions[i].TextSize=wide and 14 or 12
-   captions[i].Position=px(wide and 40 or 0,0)
-   captions[i].Size=U(1,wide and -42 or 0,1,0)
+   b.Position=wide and px(0,(i-1)*45) or U((i-1)/6,0,0,0)
+   b.Size=wide and px(140,41) or U(1/6,-2,0,41)
+   captions[i].TextSize=wide and 14 or 10
+   captions[i].Text=wide and names[i] or ({"Server","Auto","Farm","Thủ công","Tin","Cài đặt"})[i]
+   icons[i].Position=wide and U(0,11,.5,-10) or U(.5,-10,0,1)
+   captions[i].Position=px(wide and 40 or 0,wide and 0 or 20)
+   captions[i].Size=U(1,wide and -42 or 0,1,wide and 0 or -20)
    captions[i].TextXAlignment=wide and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
-   for _,o in ipairs(b:GetChildren()) do if o:IsA("Frame") then o.Visible=wide end end
+
    pages[i].Size=wide and U(1,-194,1,-123) or U(1,-28,1,-164)
   end
-  for i,left in ipairs({filters,goals,info,gear,settings}) do
-   local right=({results,detail,jobBox,battle,appearance})[i]
+  for i,left in ipairs({filters,goals,info,gear,settings,jobBox}) do
+   local right=({results,detail,network,battle,appearance,shortcuts})[i]
    local width=i<=2 and 241 or 265
    left.Size=wide and U(0,width,1,0) or U(1,0,0,251)
    right.Position=wide and px(width+13,0) or px(0,259)
@@ -362,7 +460,7 @@ local function buildUI()
  end
  screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
  resize()
- return {info=info,jobBox=jobBox,battle=battle,goals=goals,fold=fold,showPage=showPage,appearance=appearance,fallback=fallback,badge=badge,status=status,control=control,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize}
+ return {switchFarm=switchFarm,network=network,shortcuts=shortcuts,info=info,jobBox=jobBox,battle=battle,goals=goals,fold=fold,showPage=showPage,appearance=appearance,fallback=fallback,badge=badge,status=status,control=control,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize}
 end
 local ui=buildUI()
 local control,status,badge,list=ui.control,ui.status,ui.badge,ui.list
@@ -376,7 +474,8 @@ pcall(function()
  img:GetPropertyChangedSignal("IsLoaded"):Connect(show) show()
 end)
 local index,mode,revision,auto,busy,pending=0,1,0,false,false,nil
-local modes={"QuantumOnyx + RealKid","QuantumOnyx","RealKid","Roblox công khai"}
+local providers={"QuantumOnyx + RealKid","QuantumOnyx","RealKid","Roblox công khai"}
+local modes={"Tất cả nguồn","Nguồn 1","Nguồn 2","Server công khai"}
 local reload,queued,low=false,false,false
 local queue=queue_on_teleport or (syn and syn.queue_on_teleport)
 local state=_G.ADZHopOnce
@@ -388,7 +487,7 @@ local seen={}
 local function clear()
  ui.empty.Visible=true ui.heading.Text="Máy chủ phù hợp"
  for _,v in ipairs(list:GetChildren()) do if v:IsA("TextButton") then v:Destroy() end end
- list.CanvasPosition=Vector2.zero
+ list.CanvasPosition=Vector2.zero list.CanvasSize=px(0,0)
 end
 local running=false
 local join
@@ -534,13 +633,14 @@ local function refresh(trigger)
  ui.empty.Text=(errors+late>0 and "Một số nguồn chưa phản hồi. Thử đổi nguồn hoặc tải lại." or "Chưa tìm thấy máy chủ phù hợp. Hãy chọn sự kiện khác.")
  local summary=#rows.." máy chủ • "..errors.." lỗi • "..late.." quá hạn"
  status.Text=summary
+ list.CanvasSize=px(0,math.min(#rows,80)*63)
  for n=1,math.min(#rows,80) do
   local r=rows[n]
   local age=r.t and math.max(0,math.floor(os.time()-r.t)).."s" or "?"
   local b=control(list,"Vào  ›",px(0,0),U(1,-6,0,57),function() join(r) end)
-  b.LayoutOrder=n b.TextXAlignment=Enum.TextXAlignment.Right b.TextColor3=rgb(255,211,74)
+  b.LayoutOrder=n b.TextXAlignment=Enum.TextXAlignment.Right b.TextColor3=rgb(255,201,74)
   make("UIPadding",b,{PaddingRight=UDim.new(0,12)})
-  ui.title(b,r.label.."   ·   "..r.source,px(12,6),U(1,-75,0,21),14)
+  ui.title(b,r.label,px(12,6),U(1,-75,0,21),14)
   ui.title(b,(r.count or "?").." người   ·   "..age.."   ·   "..r.id:sub(1,8),px(12,29),U(1,-72,0,20),12,rgb(183,198,219))
  end
  if trigger and auto then
@@ -565,6 +665,19 @@ local function field(p,s,y,fn,icon,accent)
  return control(p,s,px(0,y),U(1,0,0,43),fn,icon,accent)
 end
 local interval,nextPoll=30,0
+local function save()
+ local ok=pcall(function()
+  writefile(prefsFile,http:JSONEncode({speed=preferences.speed,size=preferences.size,glass=preferences.glass,interval=interval,low=low,index=index,mode=mode}))
+ end)
+ return ok
+end
+if not state and preferences.saved then
+ local v=preferences.saved
+ if type(v.index)=="number" and v.index%1==0 and v.index>=0 and v.index<=#EVENT_DEFS then index=v.index end
+ if modes[v.mode] then mode=v.mode end
+ low=v.low==true
+end
+if preferences.saved and (preferences.saved.interval==60 or preferences.saved.interval==120) then interval=preferences.saved.interval end
 local event,source,toggle
 local function reset()
  revision=revision+1 busy=false auto=false toggle.Text="Auto Hop • Tắt" clear()
@@ -575,28 +688,28 @@ local labels={"Tất cả 13 sự kiện"}
 for i,d in ipairs(EVENT_DEFS) do labels[i+1]=d.Label end
 local function draw()
  event.Text=mode==4 and "Máy chủ công khai" or labels[index+1]
- source.Text=modes[mode]
+ source.Text=providers[mode]
 end
 local quick=make("Frame",ui.empty,{Size=U(1,0,0,130),Position=px(0,55),BackgroundTransparency=1})
 for i,id in ipairs({3,5,6}) do
  local key=id
  control(quick,labels[key+1],px(0,(i-1)*44),U(1,0,0,39),function()
   if running or pending or busy then return end
-  reset() index=key mode=1 draw() refresh(false)
+  reset() index=key mode=1 draw() save() refresh(false)
  end,"event")
 end
 label(ui.filters,"SỰ KIỆN CẦN TÌM",0)
 event=field(ui.filters,"",23,function()
  if running then status.Text="Dừng nhiệm vụ trước" return end
  ui.choose("Chọn sự kiện",labels,index+1,function(i)
-  reset() index=i-1 if mode==4 then mode=1 end draw() refresh(false)
+  reset() index=i-1 if mode==4 then mode=1 end draw() save() refresh(false)
  end)
 end,"event")
-label(ui.filters,"NGUỒN MÁY CHỦ",73)
-source=field(ui.filters,"",96,function()
+label(ui.network,"NGUỒN DỮ LIỆU",0)
+source=field(ui.network,"",24,function()
  if running then status.Text="Dừng nhiệm vụ trước" return end
- ui.choose("Chọn nguồn dữ liệu",modes,mode,function(i)
-  reset() mode=i draw() refresh(false)
+ ui.choose("Chọn nguồn dữ liệu",providers,mode,function(i)
+  reset() mode=i draw() save() refresh(false)
  end)
 end,"source")
 field(ui.filters,"Tải lại danh sách",151,function() refresh(false) end,"refresh",true)
@@ -609,17 +722,19 @@ toggle=field(ui.filters,"Auto Hop • Tắt",204,function()
 end,"auto")
 draw()
 local sortButton,periodButton,reloadButton
-label(ui.settings,"ƯU TIÊN MÁY CHỦ",0)
+label(ui.filters,"ƯU TIÊN MÁY CHỦ",73)
 local sorts={"Mới nhất trước","Ít người nhất trước"}
-sortButton=field(ui.settings,sorts[1],22,function()
+sortButton=field(ui.filters,sorts[low and 2 or 1],96,function()
  ui.choose("Thứ tự máy chủ",sorts,low and 2 or 1,function(i)
-  low=i==2 sortButton.Text=sorts[i] if not running then refresh(false) end
+  low=i==2 sortButton.Text=sorts[i] save() if not running then revision=revision+1 busy=false refresh(false) end
  end)
 end,"source")
+label(ui.settings,"DỮ LIỆU MÁY CHỦ",0)
+field(ui.settings,"Nguồn và phiên",22,function() ui.showPage(1) end,"server")
 label(ui.settings,"CHU KỲ AUTO HOP",72)
-periodButton=field(ui.settings,"30 giây",94,function()
+periodButton=field(ui.settings,interval.." giây",94,function()
  ui.choose("Tần suất quét",{"30 giây","60 giây","120 giây"},interval==30 and 1 or interval==60 and 2 or 3,function(i)
-  interval=({30,60,120})[i] nextPoll=os.clock()+interval periodButton.Text=interval.." giây"
+  interval=({30,60,120})[i] nextPoll=os.clock()+interval periodButton.Text=interval.." giây" status.Text=save() and "Đã lưu chu kỳ" or "Đã áp dụng trong phiên"
  end)
 end,"refresh")
 label(ui.settings,"SAU KHI ĐỔI MÁY CHỦ",145)
@@ -642,7 +757,7 @@ local function preference(key,name,y,values,names,icon)
    preferences[key]=values[i]
    button.Text=name.." • "..names[i]
    ui.resize()
-   local ok=pcall(function() writefile(prefsFile,http:JSONEncode(preferences)) end)
+   local ok=save()
    status.Text=ok and "Đã lưu giao diện" or "Đã áp dụng cho phiên này"
   end)
  end,icon)
@@ -657,6 +772,18 @@ local function note(p,text,y,h)
  t.TextWrapped=true t.Font=Enum.Font.GothamMedium
  return t
 end
+note(ui.network,"Chọn một hoặc cả hai nguồn sự kiện. Server công khai sử dụng danh sách của Roblox.",73,74)
+field(ui.network,"Mở Auto Hop",156,function() ui.showPage(2) end,"search",true)
+label(ui.shortcuts,"TRUY CẬP NHANH",0)
+field(ui.shortcuts,"Sao chép Job ID",24,function()
+ local ok=pcall(function() setclipboard(game.JobId) end)
+ status.Text=ok and "Đã sao chép" or "Không hỗ trợ sao chép"
+end,"list")
+field(ui.shortcuts,"Server ít người",80,function()
+ if running or pending then return end
+ reset() mode=4 low=true sortButton.Text=sorts[2] draw() save() ui.showPage(2) refresh(false)
+end,"server")
+field(ui.shortcuts,"Chọn sự kiện",136,function() ui.showPage(2) end,"search")
 label(ui.info,"MÁY CHỦ HIỆN TẠI",0)
 note(ui.info,"Place ID   "..tostring(game.PlaceId).."\n"..tostring(game.JobId),22,64)
 field(ui.info,"Sao chép Job ID",94,function()
@@ -665,7 +792,7 @@ field(ui.info,"Sao chép Job ID",94,function()
 end,"source")
 field(ui.info,"Tìm server ít người",149,function()
  if running or pending then status.Text="Đang có tác vụ khác" return end
- reset() mode=4 low=true sortButton.Text=sorts[2] draw() ui.showPage(1) refresh(false)
+ reset() mode=4 low=true sortButton.Text=sorts[2] draw() save() ui.showPage(2) refresh(false)
 end,"hop")
 note(ui.info,"Mở danh sách công khai để chọn máy chủ.",199,44)
 label(ui.jobBox,"HOP THỦ CÔNG",0)
@@ -682,10 +809,10 @@ note(ui.jobBox,"Dùng Job ID của server cùng Sea. Auto Hop sẽ dừng khi b�
 label(ui.battle,"BOSS GẦN NHÂN VẬT",0)
 note(ui.battle,"Dùng vũ khí đã chọn trong phạm vi 12 stud. Chế độ này dừng khi bạn bắt đầu nhiệm vụ.",24,72)
 field(ui.battle,"Tìm Rip Indra",108,function()
- if not running and not pending then reset() mode=1 index=1 draw() ui.showPage(1) refresh(false) end
+ if not running and not pending then reset() mode=1 index=1 draw() save() ui.showPage(2) refresh(false) end
 end,"event")
 field(ui.battle,"Tìm Dough King",162,function()
- if not running and not pending then reset() mode=1 index=2 draw() ui.showPage(1) refresh(false) end
+ if not running and not pending then reset() mode=1 index=2 draw() save() ui.showPage(2) refresh(false) end
 end,"event")
 local selected,weaponButton,combatButton
 local enabled=false
@@ -704,6 +831,7 @@ local function tools()
  table.sort(names)
  return names,found
 end
+field(ui.gear,"Vật phẩm và nhiệm vụ  ›",207,function() ui.switchFarm(true) end,"task",true)
 label(ui.gear,"VŨ KHÍ ĐANG DÙNG",0)
 note(ui.gear,"Chọn một trang bị từ túi đồ hoặc nhân vật. Trang bị được dùng chung cho mục Vật phẩm.",77,67)
 weaponButton=field(ui.gear,"Chọn vũ khí",24,function()
@@ -1057,7 +1185,7 @@ local function paint()
  related.Text="Tìm server • "..labels[hints[choice]+1]
 end
 label(ui.goals,"VẬT PHẨM / NHIỆM VỤ",0)
-field(ui.goals,"Đổi vũ khí",85,function() ui.showPage(3) end,"blade")
+field(ui.goals,"Đổi vũ khí",85,function() ui.switchFarm(false) end,"blade")
 label(ui.goals,"SỰ KIỆN LIÊN QUAN",153)
 picker=field(ui.goals,"",22,function()
  if running then status.Text="Dừng nhiệm vụ trước" return end
@@ -1065,7 +1193,7 @@ picker=field(ui.goals,"",22,function()
 end,"task")
 related=field(ui.goals,"",178,function()
  if running then status.Text="Dừng nhiệm vụ trước" return end
- reset() index=hints[choice] mode=1 draw() ui.showPage(1) refresh(false)
+ reset() index=hints[choice] mode=1 draw() save() ui.showPage(2) refresh(false)
 end,"hop")
 paint()
 start=control(ui.detail,"Bắt đầu nhiệm vụ",U(0,12,1,-52),U(1,-24,0,42),function()
@@ -1078,7 +1206,7 @@ start=control(ui.detail,"Bắt đầu nhiệm vụ",U(0,12,1,-52),U(1,-24,0,42),
  task.spawn(worker,epoch,choice)
 end,"play",true)
 
-if state then sortButton.Text=sorts[low and 2 or 1] task.spawn(refresh,false) end
+if state then task.spawn(refresh,false) end
 while screen.Parent do
  task.wait(1)
  if not auto or busy then nextPoll=os.clock()+interval
