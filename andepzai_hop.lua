@@ -68,6 +68,18 @@ local px=UDim2.fromOffset
 local rgb=Color3.fromRGB
 local screen=make("ScreenGui",gui,{Name="ADZEvents",ResetOnSpawn=false,DisplayOrder=70})
 screen.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+local preferences={speed=1,size=1,glass=.19}
+local prefsFile="ADZ_Hop_UI_v2.json"
+pcall(function()
+ local v=http:JSONDecode(readfile(prefsFile))
+ for k,value in pairs(preferences) do
+  if type(v[k])=="number" and v[k]==v[k] then
+   local lo,hi=.65,1.3
+   if k=="size" then lo,hi=.8,1 elseif k=="glass" then lo,hi=.06,.32 end
+   preferences[k]=math.clamp(v[k],lo,hi)
+  end
+ end
+end)
 local function buildUI()
  local U=UDim2.new
  local tween=game:GetService("TweenService")
@@ -113,19 +125,29 @@ local function buildUI()
   end
   return base
  end
- local panel=round(box(screen,U(.5,0,.5,0),px(420,470),rgb(255,255,255),.09),21)
- panel.AnchorPoint=Vector2.new(.5,.5)
- make("UIGradient",panel,{Rotation=48,Color=ColorSequence.new(rgb(36,45,64),rgb(9,12,20))})
- make("UIStroke",panel,{Thickness=1,Color=muted,Transparency=.62})
- local scale=make("UIScale",panel,{Scale=1})
+ local shell=round(box(screen,px(0,0),px(1,1),rgb(255,255,255),preferences.glass),21)
+ shell.Visible=false
+ make("UIGradient",shell,{Rotation=58,Color=ColorSequence.new(rgb(46,53,69),rgb(9,14,23))})
+ local rim=make("UIStroke",shell,{Thickness=1.2,Color=pale,Transparency=.57})
+ make("UIGradient",rim,{Rotation=37,Color=ColorSequence.new(rgb(243,246,255),rgb(68,77,98))})
+ local light=round(box(shell,px(0,0),U(1,0,1,0),rgb(229,241,255),.87),21)
+ make("UIGradient",light,{Rotation=64,Transparency=NumberSequence.new(0,1)})
+ pcall(function()
+  local blur=Instance.new("UIBlur")
+  blur.Strength=Enum.UIBlurStrength.Medium
+  blur.Enabled=true blur.Parent=shell
+ end)
+ local scale=make("UIScale",shell,{Scale=1})
+ local panel=make("CanvasGroup",shell,{Size=U(1,0,1,0),BackgroundTransparency=1,GroupTransparency=1,ZIndex=2})
  local function control(parent,label,pos,size,fn,icon,accent)
   local o=round(make("TextButton",parent,{Text=label,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=true,TextColor3=accent and ink or pale,BackgroundColor3=accent and gold or rgb(52,63,84),BackgroundTransparency=accent and 0 or .32,BorderSizePixel=0,AutoButtonColor=false}),11)
   if icon then
    local g=glyph(o,icon,accent and ink or gold)
-   if label=="" then g.Position=U(.5,-10,.5,-10)
+   if label=="" and (icon=="hide" or icon=="close") then g.Position=U(.5,-10,.5,-10)
    else
-    make("UIPadding",o,{PaddingLeft=UDim.new(0,30),PaddingRight=UDim.new(0,4)})
-    g.Position=U(0,-21,.5,-10)
+    make("UIPadding",o,{PaddingLeft=UDim.new(0,43),PaddingRight=UDim.new(0,11)})
+    g.Position=U(0,-31,.5,-10)
+    o.TextXAlignment=Enum.TextXAlignment.Left
    end
   end
   local stroke=make("UIStroke",o,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=gold,Transparency=1,Thickness=1.4})
@@ -139,25 +161,85 @@ local function buildUI()
   o.Activated:Connect(function() press(false) fn() end)
   return o
  end
+ local home=U(0,40,.42,0)
+ local dock,fullSize,zoom=home,px(40,40),1
+ local phase,serial,activeTween="idle",0,nil
  local badge
- local function open()
-  badge.Visible=false panel.Visible=true
-  panel.Position=U(.5,0,.5,24)
-  ease(panel,.32,{Position=U(.5,0,.5,0)})
+ local function snap(opened)
+  serial=serial+1
+  if activeTween then activeTween:Cancel() activeTween=nil end
+  phase=opened and "open" or "idle"
+  shell.Visible=opened
+  panel.GroupTransparency=opened and 0 or 1
+  scale.Scale=opened and zoom or zoom*.08
+  badge.Position=opened and dock or home
+  badge.Size=opened and fullSize or px(52,52)
  end
- badge=control(screen,"ADZ",px(9,9),px(46,46),open)
- local mark=title(panel,"ADZ",px(16,7),px(36,36),15,gold)
+ local function animate(target,duration,goal,callback)
+  local id=serial
+  local tw=tween:Create(target,TweenInfo.new(duration*preferences.speed,Enum.EasingStyle.Quart,Enum.EasingDirection.InOut),goal)
+  activeTween=tw
+  tw.Completed:Once(function(result)
+   if id~=serial or not screen.Parent or result~=Enum.PlaybackState.Completed then return end
+   activeTween=nil
+   callback()
+  end)
+  tw:Play()
+ end
+ local function fold()
+  if phase~="open" then return end
+  phase="closing"
+  animate(panel,.15,{GroupTransparency=1},function()
+   animate(scale,.29,{Scale=zoom*.08},function()
+    shell.Visible=false
+    animate(badge,.39,{Position=home,Size=px(52,52)},function() snap(false) end)
+   end)
+  end)
+ end
+ local function open()
+  if phase=="open" then fold() return end
+  if phase~="idle" then return end
+  phase="flying"
+  animate(badge,.42,{Position=dock,Size=fullSize},function()
+   phase="opening"
+   shell.Visible=true
+   animate(scale,.34,{Scale=zoom},function()
+    animate(panel,.18,{GroupTransparency=0},function() snap(true) end)
+   end)
+  end)
+ end
+ badge=control(screen,"",home,px(52,52),open)
+ badge.Name="ADZ_Logo"
+ badge.AnchorPoint=Vector2.new(.5,.5)
+ badge.ZIndex=50
+ badge.BackgroundTransparency=0
+ badge.BackgroundColor3=rgb(4,7,14)
+ make("UIStroke",badge,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Thickness=1.2,Color=gold,Transparency=.2})
+ local fallback=box(badge,px(0,0),U(1,0,1,0),rgb(4,7,14),0)
+ round(fallback,11)
+ local runs="0b20030c1d070d0e030d190c0e0d050e16100f0c070f1511100b09101610110a15112105120a0512100b121e08130a05131109131c0a140a05141208141f07150a05151208151e07160a05161307161d07170a05171505171c07180a05181505181b07190a0519130e1a0a051a120e1a22041b0a051b11151c0a051c10161d0b051d12141e0c031e12131f0d021f1212201206201b07211205211a01211c03221203221a01231202241201"
+ for i=1,#runs,6 do
+  local y,x,len=tonumber(runs:sub(i,i+1),16),tonumber(runs:sub(i+2,i+3),16),tonumber(runs:sub(i+4,i+5),16)
+  box(fallback,U(x/48,0,y/48,0),U(len/48,0,1/48,.25),rgb(255,225,0))
+ end
+ screen.Destroying:Connect(function()
+  serial=serial+1
+  if activeTween then activeTween:Cancel() end
+ end)
  title(panel,"ANDEPZAI",px(62,5),px(146,23),16)
  title(panel,"SERVER HOP",px(62,26),px(145,16),11,muted)
- control(panel,"",U(1,-96,0,6),px(38,38),function() panel.Visible=false badge.Visible=true end,"hide")
+ control(panel,"",U(1,-96,0,6),px(38,38),fold,"hide")
  control(panel,"",U(1,-50,0,6),px(38,38),function() screen:Destroy() end,"close")
  local status=title(panel,"Chọn một sự kiện để xem máy chủ",U(0,18,1,-41),U(1,-36,0,38),13,muted)
  status.TextWrapped=true
  round(box(panel,U(0,16,1,-43),U(1,-32,0,1),muted,.8),1)
  local function pane(p) return box(p,px(0,0),U(1,0,1,0),ink,1) end
  local tabs,pages={},{}
+ local hints={"Chọn sự kiện để xem máy chủ","Chọn mục tiêu và vũ khí","Tùy chỉnh máy chủ và giao diện"}
+ local last=1
  local bar=round(box(panel,px(14,92),U(1/3,-16,0,3),gold),3)
  local function showPage(n)
+  hints[last]=status.Text last=n status.Text=hints[n]
   for i,b in ipairs(tabs) do
    pages[i].Visible=n==i
    b.TextColor3=n==i and gold or muted
@@ -174,7 +256,8 @@ local function buildUI()
   pages[i]=pane(panel)
   pages[i].Size=U(1,-28,1,-154)
  end
- local hop,quest,settings=table.unpack(pages)
+ local hop,quest,setup=table.unpack(pages)
+ local settings,appearance=pane(setup),pane(setup)
  local function scroll(parent)
   local o=make("ScrollingFrame",parent,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=gold,AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=px(0,0),Size=U(1,0,1,0),ScrollingDirection=Enum.ScrollingDirection.Y})
   make("UIListLayout",o,{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
@@ -215,8 +298,17 @@ local function buildUI()
   local v=screen.AbsoluteSize
   local wide=v.X>v.Y*1.15
   local w,h=wide and 684 or 400,wide and 406 or 637
-  panel.Size=px(w,h)
-  scale.Scale=math.max(.1,math.min(1.14,(v.X-18)/w,(v.Y-12)/h))
+  shell.Size=px(w,h)
+  zoom=preferences.size*math.max(.1,math.min(1.14,(v.X-18)/w,(v.Y-12)/h))
+  shell.AnchorPoint=Vector2.new(32/w,25/h)
+  dock=U(.5,(32-w/2)*zoom,.5,(25-h/2)*zoom)
+  shell.Position=dock
+  shell.BackgroundTransparency=preferences.glass
+  fullSize=px(39*zoom,39*zoom)
+  snap(phase=="open" or phase=="flying" or phase=="opening")
+  settings.Size=wide and U(.5,-8,1,0) or U(1,0,0,244)
+  appearance.Position=wide and U(.5,8,0,0) or px(0,246)
+  appearance.Size=wide and U(.5,-8,1,0) or U(1,0,0,237)
   for _,left in ipairs({filters,gear}) do left.Size=wide and px(254,252) or U(1,0,0,252) end
   for _,right in ipairs({results,detail}) do
    right.Position=wide and px(266,0) or px(0,260)
@@ -224,8 +316,8 @@ local function buildUI()
   end
  end
  screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
- resize() showPage(1) open()
- return {showPage=showPage,mark=mark,badge=badge,status=status,control=control,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize}
+ resize() showPage(1)
+ return {fold=fold,showPage=showPage,appearance=appearance,fallback=fallback,badge=badge,status=status,control=control,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize}
 end
 local ui=buildUI()
 local control,status,badge,list=ui.control,ui.status,ui.badge,ui.list
@@ -233,11 +325,10 @@ pcall(function()
  local file="adz_events_1000383129.png"
  local bytes="89504e470d0a1a0a0000000d4948445200000080000000800803000000f4e091f9000000206348524d00007a26000080840000fa00000080e8000075300000ea6000003a98000017709cba513c00000066504c5445ffffff01030d01040e11111018180c3b380b6c640aa99a08c1af084a450b302d0c635c0b988b09cab808ebd507fde405dac6070f100c27260b524c0b8d820ae4ce07d1be06857a0ab7a709f4dd07c0b00a1f1e0a413d0a5c550b746b0a9f910a7e740ab0a109379bc1570000000174524e530040e6d86600000001624b47440088051d480000000774494d4507ea0c1f0c2b298b59a4ed000003874944415478daeddb6bb3aa201406e022d4bc804a99d1aeb4ffff270fde316d8be9923d7358dfaa19df07244047773b53a64cfdd5daaf5c7ad3671a60e2950970f16a04d8fc690174fe94003eff77c116f9bf09b6c9ff2cd82aff9360bbfc0f02dd802df34705ba01dbe68f087403b6ce1f080c403760fbfc37810118800118800118c08ac745079d006cd9ced18505a04f3f1c3c3f20340cc3c8820478c1d8e163763a1f93b02ec2e000ee65d040c4dcf41af150aadb0f1000f9452ba37bdbeb8f183f9d7e78590e0601c4292d0f1fd5c30c670176c2d10aa6ff0bf301386b9a5a09d8f5cacee187cad707b06b77f8426011c29efc13e085d606dc897cfcc4454e643d68b815003d927e407262969b0c8313424100f6a0adc7d88bdebea224f03d9b4300d0ab8ae0af1642fa7f001e39b625863e2320a7a00150376f861d61b72efc95bbb89c8c9da657a000166a0404d780e87c62484cc68f8048e7090cb04729ef03523143b969b112d09b930003b858076a410b10538e478b01f860cc81ee81022066642e8f010160816d1563c0013f0525a0ea03f2d301509976c8a47f453a75c82580b20f083eb680eacb40ca3fc7a0807d7cee8d81faab6e5248a7f39701441c6916a7bced94363f9f1c00df0268bb1b3af8bd1e4072fe53257f2940b4591a03485a97a95afe97a7a0dd8dc5aed403485aabb8ad96bf700c1cba3190f6f2a96afeb25380b3f0d24d44be9c5f03a777a54b7a80898f1de0f1d67e84c5d29041ce845e31fc5a0049e4f623b12a5e28e46a58ec464319d0157d7a76b321005c0bdc2a6208e0f9b3eb0c3880b8382aba780810f9701b927dde9c823b0db37237fc0ee0696fe3ba36a05e6aa8e5d33466638028ed6d9c57bf30a9161b6eb9e28fe68df6402f9ffb93479c09a8961b6e157b8f51405fa3b01ecc0594826a2de80392cb10902accc7b3017bb123af27221940eef2556b550afba1afee0fa03c2901f220bcb2fe75b3b84a094e2af9dfdd21b1bd374086f7cc47ad805f821386588e5b01ea9d029ac7c5a7bc12f0cbd955b835b30850550d38263e2a3ff15408c8acf46580fa1404d5ada2e2b2c8dfe379e92bf440d444b2ebdcb6af033837630dc55fa42f0650954b0f380055df7ac200546f884301b0d2cd6840c03a650006600006600006b0d32cd819c01f03687fa6543f40fb73c5fa01da9f2dd7ff78bf7e80f6372cf4bf63a2ff2d1bfdef19e97fd30a98a0100f49508c8722cc880730cc4d3765ea3faa7fc20091fc88928dff0000002574455874646174653a63726561746500323032362d31322d33315431323a34323a35312b30303a303035a439820000002574455874646174653a6d6f6469667900323032362d31322d33315431323a34323a35312b30303a303044f9813e0000002874455874646174653a74696d657374616d7000323032362d31322d33315431323a34333a34302b30303a303096f3c0f50000000049454e44ae426082"
  writefile(file,(bytes:gsub("..",function(pair) return string.char(tonumber(pair,16)) end)))
- local img=make("ImageLabel",badge,{Image=getcustomasset(file),Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Active=false})
- local logo=img:Clone()
- logo.Size=px(36,36) logo.Position=px(16,7) logo.Parent=ui.mark.Parent
- local function show() ui.mark.Visible=not logo.IsLoaded logo.Visible=logo.IsLoaded end
- logo:GetPropertyChangedSignal("IsLoaded"):Connect(show) show()
+ local loader=getcustomasset or getsynasset
+ local img=make("ImageLabel",badge,{Image=loader(file),Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Active=false,Visible=true})
+ local function show() ui.fallback.Visible=not img.IsLoaded end
+ img:GetPropertyChangedSignal("IsLoaded"):Connect(show) show()
 end)
 local index,mode,revision,auto,busy,pending=0,1,0,false,false,nil
 local modes={"QuantumOnyx + RealKid","QuantumOnyx","RealKid","Roblox công khai"}
@@ -486,7 +577,28 @@ reloadButton=field(ui.settings,"Tự tải lại script • Tắt",167,function(
  reloadButton.Text=reload and "Tự tải lại script • Bật" or "Tự tải lại script • Tắt"
  status.Text=reload and "Tải lại từ GitHub sau khi hop • Auto Hop sẽ dừng" or "Đã tắt tự tải lại"
 end,"hop")
-label(ui.settings,"Tải lại từ GitHub và giữ bộ lọc cho một lần hop.",221)
+label(ui.settings,"Giữ bộ lọc cho lần chuyển tiếp theo.",219)
+local function preference(key,name,y,values,names,icon)
+ local function current()
+  for i,n in ipairs(values) do if n==preferences[key] then return i end end
+  return 2
+ end
+ local button
+ button=field(ui.appearance,name.." • "..names[current()],y,function()
+  ui.choose(name,names,current(),function(i)
+   preferences[key]=values[i]
+   button.Text=name.." • "..names[i]
+   ui.resize()
+   local ok=pcall(function() writefile(prefsFile,http:JSONEncode(preferences)) end)
+   status.Text=ok and "Đã lưu giao diện" or "Đã áp dụng cho phiên này"
+  end)
+ end,icon)
+end
+label(ui.appearance,"GIAO DIỆN",0)
+preference("size","Kích thước",22,{.8,.9,1},{"80%","90%","100%"},"event")
+preference("glass","Nền kính",75,{.06,.19,.32},{"Đậm","Vừa","Trong"},"source")
+preference("speed","Chuyển động",128,{.65,1,1.3},{"Nhanh","Vừa","Chậm"},"auto")
+field(ui.appearance,"Thu gọn về logo",181,ui.fold,"hide")
 local selected,weaponButton,combatButton
 local enabled=false
 local bosses={["rip_indra"]=true,["rip_indra True Form"]=true,["Dough King"]=true,Longma=true,Urban=true,Deandre=true,Diablo=true,["Factory Core"]=true,Core=true}
