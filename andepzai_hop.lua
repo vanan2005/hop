@@ -16,6 +16,8 @@ local EVENT_DEFS={
 }
 -- RealKid query names copied from the supplied 09_RealKidHop.lua artifact.
 -- The endpoint returns an encrypted REALKID_ token, not a Roblox JobId.
+-- The resolver is intentionally not guessed: the supplied artifact's decryptor is
+-- obfuscated/incomplete, so a valid UUID must come from a verified resolver.
 local realKidTargets={
  ripindra={"Rip_Indra","rip_indra","rip_indra True Form"},
  doughking={"Dough King"},
@@ -51,6 +53,11 @@ local GAME_CONFIG={
   MaxRows=2000,
   PageDelay=.35,
   RetryMax=3,
+ },
+ realKid={
+  TokenPrefix="REALKID_",
+  TokenLength=94,
+  ResolverGlobal="RealKidDecryptHopToken",
  },
  -- QuantumOnyx codec constants copied from the public QuantumOnyx hop implementation:
  -- https://github.com/susbleguys-hue/trb-scripts/blob/main/bloxfruits/quantumonyx.lua
@@ -90,7 +97,7 @@ local function valid(id)
  return type(id)=="string" and #id==36 and id:match("^%x%x%x%x%-%x%x%-%x%x%-%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$")~=nil
 end
 local function validRealKidToken(id)
- return type(id)=="string" and #id==94 and id:match("^REALKID_[A-Za-z0-9_-]+$")~=nil
+ return type(id)=="string" and #id==GAME_CONFIG.realKid.TokenLength and id:match("^REALKID_[A-Za-z0-9_-]+$")~=nil
 end
 local function quantumDecode(value)
  if type(value)~="string" or #value==0 then return end
@@ -134,7 +141,7 @@ local function stamp(v)
 end
 local function normalize(e,place,current,now,source)
  if type(e)~="table" then return end
- local raw=e.jobId or e.JobId or e.jobID or e.id or e.Id or e.serverId or e.ServerId
+ local raw=e.jobId or e.JobId or e.jobID or e.job_id or e.uuid or e.UUID or e.id or e.Id or e.serverId or e.ServerId
  if raw==nil then return end
  local id=tostring(raw)
  local realKidToken=source=="RK" and validRealKidToken(id)
@@ -154,13 +161,13 @@ local function normalize(e,place,current,now,source)
  local ping=tonumber(e.ping or e.Ping or e.latency)
  if ping and (ping<0 or ping>5000) then ping=nil end
  local canonical=opaqueToken and id or id:lower()
- local transport=opaqueToken and "CommF" or source=="Public" and "ServerBrowser" or "TeleportService"
+ local transport=realKidToken and "RealKidToken" or quantumToken and (decodedQuantum and "ServerBrowser" or "QuantumToken") or source=="Public" and "ServerBrowser" or "TeleportService"
  if source=="Q" and decodedQuantum and valid(decodedQuantum) then transport="ServerBrowser" end
  return {
   id=canonical,
   rawId=id,
   token=opaqueToken and id or nil,
-  joinId=opaqueToken and (decodedQuantum or id) or canonical,
+  joinId=opaqueToken and (decodedQuantum and decodedQuantum or nil) or canonical,
   transport=transport,
   t=t,
   count=count,
@@ -226,6 +233,20 @@ local function invokeCommF(target)
  if not ok then return false,tostring(result) end
  if result==false then return false,"CommF_ từ chối token" end
  return true,result
+end
+
+local function resolveRealKidJobId(token)
+ if not validRealKidToken(token) then return nil,"Token RealKid không hợp lệ" end
+ local env=type(getgenv)=="function" and getgenv() or nil
+ local resolver=type(env)=="table" and env[GAME_CONFIG.realKid.ResolverGlobal] or nil
+ if type(resolver)~="function" then
+  return nil,"Thiếu bộ giải mã RealKid: "..GAME_CONFIG.realKid.ResolverGlobal
+ end
+ local ok,value=pcall(resolver,token)
+ if not ok then return nil,"Giải mã RealKid lỗi: "..tostring(value):sub(1,72) end
+ if type(value)=="table" then value=value.jobId or value.JobId or value.uuid or value.UUID end
+ if not valid(value) then return nil,"RealKid không trả về UUID hợp lệ" end
+ return value:lower()
 end
 
 local function characterState()
@@ -794,55 +815,40 @@ join=function(row)
  if running then status.Text="Dừng nhiệm vụ trước" return end
  if pending or not screen.Parent then return end
  if type(row)~="table" then status.Text="Job ID không hợp lệ" return end
- local target=row.joinId or row.id
  if row.t and os.time()-row.t>600 then status.Text="Đã cũ. Nhấn Làm mới." return end
- if row.transport=="CommF" or row.token then
-  if type(target)~="string" or #target==0 then status.Text="Token máy chủ không hợp lệ" return end
-  if not queueReload() then return end
-  pending=row
-  local provider=row.source=="Q" and "Quantum" or "RealKid"
-  status.Text="Đang thử __ServerBrowser với "..provider.." token "..tostring(row.token or target):sub(1,16).."…"
-  seen[row.id]=true
-  task.delay(15,function() failed(row,provider.." không xác nhận chuyển máy") end)
-  local browserOk,browserError=invokeServerBrowser(target)
-  if browserOk then
-   status.Text="Đã gửi "..provider.." token qua __ServerBrowser"
-   return
-  end
-  if valid(target) then
-   local teleportOk,teleportError=pcall(function() tp:TeleportToPlaceInstance(game.PlaceId,target,me) end)
-   if teleportOk then
-    status.Text="Đã gửi "..provider.." UUID qua TeleportService"
+ local target=row.joinId
+ if row.token then
+  if row.source=="RK" or row.transport=="RealKidToken" then
+   local resolved,resolveError=resolveRealKidJobId(row.token)
+   if not resolved then
+    status.Text=resolveError.." • không gửi token thẳng"
     return
    end
-   browserError=tostring(browserError).." / TeleportService: "..tostring(teleportError)
-  end
-  status.Text="__ServerBrowser không nhận token • thử CommF_"
-  local commOk,commError=invokeCommF(row.token or target)
-  if commOk then
-   status.Text="Đã gửi "..provider.." token qua CommF_"
+   target=resolved
+  elseif not valid(target) then
+   status.Text="Quantum token chưa giải mã thành UUID"
    return
   end
-  failed(row,(provider.." join thất bại: "..tostring(browserError).." / "..tostring(commError)):sub(1,125))
-  return
  end
  if not target or not valid(target) then status.Text="Job ID không hợp lệ" return end
  if target:lower()==game.JobId:lower() then status.Text="Bạn đang ở máy chủ này" return end
  if not queueReload() then return end
  pending=row
- status.Text="Đang vào "..target:sub(1,8)
+ local provider=row.source=="RK" and "RealKid" or row.source=="Q" and "QuantumOnyx" or "Roblox"
+ status.Text="Đang chuyển server bằng __ServerBrowser • "..provider.." • "..target:sub(1,8)
  seen[row.id]=true
- task.delay(15,function() failed(row,"Chưa xác nhận chuyển máy") end)
- if row.transport=="ServerBrowser" then
-  local ok,err=invokeServerBrowser(target)
-  if not ok then
-   local fallbackOk,fallbackError=pcall(function() tp:TeleportToPlaceInstance(game.PlaceId,target,me) end)
-   if not fallbackOk then failed(row,(tostring(err).." / TeleportService: "..tostring(fallbackError)):sub(1,110)) end
-  end
- else
-  local ok,err=pcall(function() tp:TeleportToPlaceInstance(game.PlaceId,target,me) end)
-  if not ok then failed(row,tostring(err):sub(1,65)) end
+ task.delay(15,function() failed(row,provider.." không xác nhận chuyển máy") end)
+ local browserOk,browserError=invokeServerBrowser(target)
+ if browserOk then
+  status.Text="Đã gửi UUID qua __ServerBrowser • "..provider
+  return
  end
+ local fallbackOk,fallbackError=pcall(function() tp:TeleportToPlaceInstance(game.PlaceId,target,me) end)
+ if fallbackOk then
+  status.Text="Đã gửi UUID qua TeleportService • "..provider
+  return
+ end
+ failed(row,(provider.." join thất bại: "..tostring(browserError).." / TeleportService: "..tostring(fallbackError)):sub(1,125))
 end
 local function rejoin()
  if running or pending then status.Text="Đang có tác vụ khác" return end
