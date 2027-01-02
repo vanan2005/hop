@@ -94,7 +94,15 @@ local function configuredScriptUrl()
  return GAME_CONFIG.scriptUrl
 end
 local function valid(id)
- return type(id)=="string" and #id==36 and id:match("^%x%x%x%x%-%x%x%-%x%x%-%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$")~=nil
+ if type(id)~="string" or #id~=36 then return false end
+ local a,b,c,d,e=id:match("^(%x+)%-(%x+)%-(%x+)%-(%x+)%-(%x+)$")
+ return a~=nil and #a==8 and #b==4 and #c==4 and #d==4 and #e==12
+end
+local function directId(record)
+ for _,key in ipairs({"jobId","JobId","jobID","job_id","uuid","UUID","serverId","ServerId","id","Id"}) do
+  local value=record[key]
+  if valid(value) then return value:lower() end
+ end
 end
 local function validRealKidToken(id)
  return type(id)=="string" and #id==GAME_CONFIG.realKid.TokenLength and id:match("^REALKID_[A-Za-z0-9_-]+$")~=nil
@@ -141,7 +149,7 @@ local function stamp(v)
 end
 local function normalize(e,place,current,now,source)
  if type(e)~="table" then return end
- local raw=e.jobId or e.JobId or e.jobID or e.job_id or e.uuid or e.UUID or e.id or e.Id or e.serverId or e.ServerId
+ local raw=directId(e) or e.jobId or e.JobId or e.jobID or e.job_id or e.uuid or e.UUID or e.id or e.Id or e.serverId or e.ServerId
  if raw==nil then return end
  local id=tostring(raw)
  local realKidToken=source=="RK" and validRealKidToken(id)
@@ -332,10 +340,10 @@ local function buildUI()
  local function tintIcon(icon,color)
   if icon:IsA("ImageLabel") then icon.ImageColor3=color else icon.TextColor3=color end
  end
- local shell=round(box(screen,px(0,0),px(1,1),rgb(7,11,19),preferences.glass),21)
+ local shell=round(box(screen,px(0,0),px(1,1),rgb(255,255,255),preferences.glass),21)
  shell.Visible=false
  shell.ClipsDescendants=true
- make("UIGradient",shell,{Rotation=58,Color=ColorSequence.new(rgb(25,30,41),rgb(9,12,18))})
+ make("UIGradient",shell,{Rotation=58,Color=ColorSequence.new(rgb(26,38,58),rgb(7,12,22))})
  local rim=make("UIStroke",shell,{Thickness=1.2,Color=pale,Transparency=.57})
  make("UIGradient",rim,{Rotation=37,Color=ColorSequence.new(rgb(243,246,255),rgb(68,77,98))})
  local light=round(box(shell,px(0,0),U(1,0,1,0),rgb(125,164,216),.94),21)
@@ -351,7 +359,7 @@ local function buildUI()
  local scale=make("UIScale",shell,{Scale=1})
  local panel=make("CanvasGroup",shell,{Size=U(1,0,1,0),BackgroundTransparency=1,GroupTransparency=1,ZIndex=2,ClipsDescendants=true})
  local function control(parent,label,pos,size,fn,icon,accent)
-  local normal=accent and gold or rgb(24,32,48)
+  local normal=accent and gold or rgb(38,52,76)
   local pressed=accent and rgb(255,228,137) or rgb(43,57,82)
   local textColor=accent and ink or pale
   local o=round(make("TextButton",parent,{Text=label,TextTransparency=1,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=textColor,TextYAlignment=Enum.TextYAlignment.Center,BackgroundColor3=normal,BackgroundTransparency=accent and 0 or .015,BorderSizePixel=0,AutoButtonColor=false}),12)
@@ -364,21 +372,23 @@ local function buildUI()
    local g=glyph(o,icon,accent and ink or gold)
    if label=="" and (icon=="hide" or icon=="close") then g.Position=U(.5,-10,.5,-10)
    else
-    local iconBox=round(box(o,px(9,7),px(28,28),accent and rgb(255,222,123) or rgb(10,16,29),0),9)
+    local iconBox=round(box(o,U(0,9,.5,-14),px(28,28),accent and rgb(255,222,123) or rgb(10,16,29),0),9)
     iconBox.ZIndex=o.ZIndex+1
     g.Parent=iconBox
-    g.Position=U(0,0,0,0)
-    g.Size=U(1,0,1,0)
+    g.Position=px(4,4)
+    g.Size=px(20,20)
     g.ZIndex=iconBox.ZIndex+1
    end
   end
   if icon and label~="" then
-   make("UIGradient",o,{Rotation=88,Color=ColorSequence.new(rgb(255,255,255),accent and rgb(255,214,160) or rgb(197,207,233))})
+   make("UIGradient",o,{Rotation=88,Color=ColorSequence.new(rgb(255,255,255),accent and rgb(255,214,160) or rgb(177,196,231))})
    o.Font=Enum.Font.GothamBold
   end
-  local rest=icon and .76 or 1
+  local rest=icon and .68 or 1
+  local pivot=make("UIScale",o,{Scale=1})
   local stroke=make("UIStroke",o,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=accent and gold or muted,Transparency=rest,Thickness=1})
   local function press(down)
+   ease(pivot,down and .08 or .16,{Scale=down and .974 or 1})
    ease(stroke,.14,{Transparency=down and .1 or rest})
    ease(o,.16,{BackgroundColor3=down and pressed or normal})
   end
@@ -475,7 +485,7 @@ local function buildUI()
  local section=title(panel,"",px(178,6),px(245,28),18)
  local sub=title(panel,"",px(178,33),px(396,17),12,muted)
  local function chip(parent,text,pos,size,color)
-  local frame=round(box(parent,pos,size,color,.16),10)
+  local frame=round(box(parent,pos,size,color,.88),10)
   make("UIStroke",frame,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=color,Transparency=.42,Thickness=1})
   local label=title(frame,text,px(9,0),U(1,-18,1,0),10,color)
   label.TextXAlignment=Enum.TextXAlignment.Center
@@ -488,7 +498,7 @@ local function buildUI()
  status.TextWrapped=true
  local line=box(panel,U(0,178,1,-48),U(1,-196,0,1),muted,.78)
  local function pane(p) return box(p,px(0,0),U(1,0,1,0),ink,1) end
- local names={"Máy chủ","Auto Hop","Vật phẩm","Boss","Nhiệm vụ","Hop thủ công","More","Cài đặt"}
+ local names={"Máy chủ","Auto Hop","Vật phẩm","Boss","Nhiệm vụ","Hop thủ công","Tiện ích","Cài đặt"}
  local subtitles={"Phiên hiện tại và nguồn dữ liệu","Chọn sự kiện và tìm máy chủ","Kho đồ và trang bị đang dùng","Boss gần nhân vật","Nhiệm vụ và vật phẩm cần lấy","Vào máy chủ bằng Job ID","Thao tác nhanh và nhật ký","Máy chủ và giao diện"}
  local hints={"Thông tin máy chủ hiện tại",status.Text,"Chọn trang bị hoặc tải kho đồ","Chọn boss và bán kính 12 stud","Chọn nhiệm vụ để xem hướng dẫn","Chỉ nhập Job ID của cùng bản đồ","Thao tác nhanh và nhật ký phiên","Thay đổi tự áp dụng"}
  local captions={}
@@ -508,7 +518,8 @@ local function buildUI()
   for i,b in ipairs(tabs) do
    pages[i].Visible=i==n
    captions[i].TextColor3=i==n and gold or muted
-   b.BackgroundTransparency=i==n and .08 or 1
+   b.BackgroundColor3=i==n and rgb(63,53,32) or rgb(23,33,49)
+   b.BackgroundTransparency=i==n and .04 or .42
   tintIcon(icons[i],i==n and gold or muted)
   end
   local x,y=wide and 178 or 14,wide and 86 or 154
@@ -516,7 +527,7 @@ local function buildUI()
   ease(pages[n],.22,{Position=px(x,y)})
   local mobileColumn=(n-1)%mobileColumns
   local mobileRow=math.floor((n-1)/mobileColumns)
-  ease(bar,.2,{Position=wide and px(0,4+(n-1)*45) or U(mobileColumn/mobileColumns,4,mobileRow*45,0)})
+  ease(bar,.2,{Position=wide and px(0,4+(n-1)*45) or U(mobileColumn/mobileColumns,4,0,mobileRow*45+41)})
  end
  for i,s in ipairs(names) do
   local n=i
@@ -573,12 +584,23 @@ local function buildUI()
   local meta=title(row,metaText or "",px(53,35),U(1,-145,0,18),11,rgb(165,181,205))
   meta.TextTruncate=Enum.TextTruncate.AtEnd
   local joinButton=control(row,"Chọn",U(1,-88,0.5,-18),px(76,36),fn,nil,true)
-  joinButton.ZIndex=3
+  local actionLabel=joinButton:FindFirstChild("ADZControlLabel")
+  actionLabel.TextXAlignment=Enum.TextXAlignment.Center
+  actionLabel.Size=U(1,-8,1,0) actionLabel.Position=px(4,0)
+  actionLabel.TextSize=13
+  local function highlight()
+   local active=joinButton.Text=="Đã chọn"
+   ease(edge,.16,{Color=active and gold or rgb(77,96,126),Transparency=active and .05 or .52})
+   ease(marker,.16,{BackgroundColor3=active and rgb(100,70,22) or rgb(10,17,29)})
+   ease(row,.16,{BackgroundColor3=active and rgb(48,43,34) or rgb(17,25,39)})
+  end
+  joinButton:GetPropertyChangedSignal("Text"):Connect(highlight)
   row.MouseEnter:Connect(function()
    ease(edge,.14,{Transparency=.12,Color=gold})
    ease(row,.14,{BackgroundColor3=rgb(22,33,52)})
   end)
   row.MouseLeave:Connect(function()
+   if joinButton.Text=="Đã chọn" then highlight() return end
    ease(edge,.14,{Transparency=.52,Color=rgb(77,96,126)})
    ease(row,.14,{BackgroundColor3=rgb(17,25,39)})
   end)
@@ -697,7 +719,7 @@ local function buildUI()
  local function resize()
   local v=screen.AbsoluteSize
   wide=v.X>v.Y*1.15
-  local w,h=wide and 980 or 430,wide and 540 or 700
+  local w,h=wide and 980 or 430,wide and 540 or 746
   shell.Size=px(w,h)
   zoom=preferences.size*math.max(.1,math.min(1.14,(v.X-18)/w,(v.Y-12)/h))
   shell.AnchorPoint=Vector2.new(32/w,25/h)
@@ -712,8 +734,8 @@ local function buildUI()
   lights.Position=wide and U(0,26,1,-39) or U(0,14,1,-33)
   line.Position=U(0,wide and 178 or 14,1,-48)
   line.Size=U(1,wide and -196 or -28,0,1)
-  status.Visible=wide
-  line.Visible=wide
+  status.Visible=true
+  line.Visible=true
   status.Position=U(0,wide and 180 or 84,1,-46)
   status.Size=U(1,wide and -195 or -98,0,41)
   nav.Position=wide and px(15,60) or px(9,55)
@@ -722,16 +744,16 @@ local function buildUI()
   for i,b in ipairs(tabs) do
    local mobileColumn=(i-1)%mobileColumns
    local mobileRow=math.floor((i-1)/mobileColumns)
-   b.Position=wide and px(0,(i-1)*45) or U(mobileColumn/mobileColumns,0,mobileRow*45,0)
+   b.Position=wide and px(0,(i-1)*45) or U(mobileColumn/mobileColumns,0,0,mobileRow*45)
    b.Size=wide and px(140,41) or U(1/mobileColumns,-2,0,41)
-   captions[i].TextSize=wide and 14 or 10
-   captions[i].Text=wide and names[i] or ({"Máy chủ","Auto","Item","Boss","Quest","Thủ công","More","Cài đặt"})[i]
+   captions[i].TextSize=wide and 14 or 12
+   captions[i].Text=wide and names[i] or ({"Máy chủ","Auto Hop","Vật phẩm","Boss","Nhiệm vụ","Thủ công","Tiện ích","Cài đặt"})[i]
    icons[i].Position=wide and U(0,11,.5,-10) or U(.5,-10,0,1)
    captions[i].Position=px(wide and 40 or 0,wide and 0 or 20)
    captions[i].Size=U(1,wide and -42 or 0,1,wide and 0 or -20)
    captions[i].TextXAlignment=wide and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
 
-   pages[i].Size=wide and U(1,-194,1,-133) or U(1,-28,1,-164)
+   pages[i].Size=wide and U(1,-194,1,-133) or U(1,-28,1,-205)
   end
   local function layoutPair(left,right,width)
    left.Position=px(0,0)
@@ -829,7 +851,7 @@ join=function(row)
  if pending or not screen.Parent then return end
  if type(row)~="table" then status.Text="Job ID không hợp lệ" return end
  if row.t and os.time()-row.t>600 then status.Text="Đã cũ. Nhấn Làm mới." return end
- local target=row.joinId
+ local target=row.joinId or directId(row)
  if row.token then
   if row.source=="RK" or row.transport=="RealKidToken" then
    local resolved,resolveError=resolveRealKidJobId(row.token)
@@ -1064,12 +1086,31 @@ local function refresh(trigger)
   if a.ping~=b.ping then return (a.ping or math.huge)<(b.ping or math.huge) end
   return first(a,b)
  end) end
+ local env=type(getgenv)=="function" and getgenv() or nil
+ local hasCallback=type(env)=="table" and type(env[GAME_CONFIG.realKid.ResolverGlobal])=="function"
+ local ready,missing={},0
+ for _,r in ipairs(rows) do
+  if (valid(r.joinId) and r.joinId:lower()~=game.JobId:lower()) or (hasCallback and r.transport=="RealKidToken") then
+   ready[#ready+1]=r
+  elseif not valid(r.joinId) then
+   missing=missing+1
+  end
+ end
+ rows=ready
  latestRows=rows
  ui.heading.Text="Máy chủ phù hợp  /  "..#rows
  ui.empty.Visible=#rows==0
  ui.empty.Text=(errors+late>0 and "Một số nguồn chưa phản hồi. Thử đổi nguồn hoặc tải lại." or "Chưa tìm thấy máy chủ phù hợp. Hãy chọn sự kiện khác.")
  local summary=#rows.." máy chủ • "..errors.." lỗi • "..late.." quá hạn • "..(accepted or 0).." nhận / "..(rejected or 0).." bỏ"
  if failures and failures[1] then summary=summary.." • "..failures[1] end
+ if missing>0 then
+  summary=#rows.." máy chủ • "..missing.." mục thiếu UUID"
+  if #rows==0 then
+   ui.empty.Text="Thiếu UUID cho "..missing.." kết quả. Chưa thể chuyển máy."
+   status.Text=summary
+   return
+  end
+ end
  status.Text=summary
  list.CanvasSize=px(0,math.min(#rows,80)*76)
  for n=1,math.min(#rows,80) do
@@ -1337,7 +1378,7 @@ field(ui.jobBox,"Vào máy chủ",105,function()
  if not valid(id) then status.Text="Job ID không hợp lệ" return end
  if id==game.JobId:lower() then status.Text="Bạn đang ở máy chủ này" return end
  if running or pending then status.Text="Đang có tác vụ khác" return end
-  reset() join({id=id,transport="ServerBrowser"})
+  reset() join({id=id,joinId=id,transport="ServerBrowser"})
 end,"play",true)
 field(ui.jobBox,"Hop ngẫu nhiên",153,function()
  if running or pending then status.Text="Đang có tác vụ khác" return end
