@@ -291,7 +291,8 @@ end)
 local function buildUI()
  local U=UDim2.new
  local tween=game:GetService("TweenService")
- local gold,ink,pale,muted=rgb(255,201,74),rgb(19,23,32),rgb(242,245,251),rgb(166,180,201)
+ local gold,ink,pale,muted=rgb(255,201,74),rgb(25,25,25),rgb(255,255,255),rgb(175,175,175)
+ local primary,iconTint=rgb(88,101,242),rgb(232,233,235)
  local function ease(o,t,props)
   tween:Create(o,TweenInfo.new(t*preferences.speed,Enum.EasingStyle.Quart,Enum.EasingDirection.Out),props):Play()
  end
@@ -303,7 +304,7 @@ local function buildUI()
   return make("Frame",parent,{Position=pos,Size=size,BorderSizePixel=0,BackgroundColor3=color or ink,BackgroundTransparency=alpha or 0})
  end
  local function title(parent,s,pos,size,n,color)
-  return make("TextLabel",parent,{Position=pos,Size=size,Text=s,TextSize=n,TextColor3=color or pale,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left,BackgroundTransparency=1})
+  return make("TextLabel",parent,{Position=pos,Size=size,Text=s,TextSize=n,TextColor3=color or pale,Font=Enum.Font.BuilderSansBold,TextXAlignment=Enum.TextXAlignment.Left,BackgroundTransparency=1})
  end
  -- Icon paths use a 22-unit grid.
  local art={
@@ -353,56 +354,36 @@ local function buildUI()
  local function tintIcon(icon,color)
   for _,line in ipairs(icon:GetChildren()) do line.BackgroundColor3=color end
  end
- local shell=round(box(screen,px(0,0),px(1,1),rgb(255,255,255),preferences.glass),21)
+ local shell=round(box(screen,px(0,0),px(1,1),rgb(255,255,255),preferences.glass),8)
  shell.Visible=false
  shell.ClipsDescendants=true
- make("UIGradient",shell,{Rotation=58,Color=ColorSequence.new(rgb(27,31,44),rgb(10,12,19))})
- local rim=make("UIStroke",shell,{Thickness=1.2,Color=pale,Transparency=.76})
- make("UIGradient",rim,{Rotation=37,Color=ColorSequence.new(rgb(243,246,255),rgb(68,77,98))})
- local light=round(box(shell,px(0,0),U(1,0,1,0),rgb(125,164,216),.94),21)
- make("UIGradient",light,{Rotation=64,Color=ColorSequence.new(rgb(166,208,255),rgb(253,248,242)),Transparency=NumberSequence.new(0,1)})
- pcall(function()
-  local blur=Instance.new("UIBlur")
-  blur.Strength=Enum.UIBlurStrength.Medium
-  blur.Enabled=true blur.Parent=shell
- end)
- local shine=round(box(shell,px(0,0),U(1,0,1,0),rgb(255,217,155),.97),21)
- make("UIGradient",shine,{Rotation=124,Transparency=NumberSequence.new(0,1)})
-
+ make("UIGradient",shell,{Rotation=45,Color=ColorSequence.new({
+  ColorSequenceKeypoint.new(0,rgb(25,25,25)),ColorSequenceKeypoint.new(.5,rgb(33,33,33)),ColorSequenceKeypoint.new(1,rgb(25,25,25))})})
+ make("UIStroke",shell,{Thickness=1,Color=rgb(60,60,60),Transparency=.16})
  local scale=make("UIScale",shell,{Scale=1})
  local panel=make("CanvasGroup",shell,{Size=U(1,0,1,0),BackgroundTransparency=1,GroupTransparency=1,ZIndex=2,ClipsDescendants=true})
  local function control(parent,label,pos,size,fn,icon,accent)
-  local normal=accent and gold or rgb(39,44,60)
-  local pressed=accent and rgb(255,228,137) or rgb(43,57,82)
-  local textColor=accent and ink or pale
-  local o=round(make("TextButton",parent,{Text=label,TextTransparency=1,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=textColor,TextYAlignment=Enum.TextYAlignment.Center,BackgroundColor3=normal,BackgroundTransparency=accent and 0 or .015,BorderSizePixel=0,AutoButtonColor=false}),12)
-  local display=make("TextLabel",o,{Name="ADZControlLabel",Position=icon and px(48,0) or px(12,0),Size=icon and U(1,-60,1,0) or U(1,-24,1,0),Text=label,TextSize=14,TextColor3=textColor,Font=Enum.Font.GothamMedium,TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Center,BackgroundTransparency=1,Visible=label~="",ZIndex=o.ZIndex+1})
+  local normal=accent and primary or rgb(28,28,30)
+  local pressed=accent and rgb(61,67,135) or rgb(34,34,34)
+  local textColor=pale
+  local o=round(make("TextButton",parent,{Text=label,TextTransparency=1,Position=pos,Size=size,Font=Enum.Font.BuilderSansMedium,TextSize=14,TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=textColor,TextYAlignment=Enum.TextYAlignment.Center,BackgroundColor3=normal,BackgroundTransparency=accent and 0 or .015,BorderSizePixel=0,AutoButtonColor=false}),6)
+  local display=make("TextLabel",o,{Name="ADZControlLabel",Position=icon and px(38,0) or px(12,0),Size=icon and U(1,-48,1,0) or U(1,-24,1,0),Text=label,TextSize=14,TextColor3=textColor,Font=Enum.Font.BuilderSansMedium,TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Center,BackgroundTransparency=1,Visible=label~="",ZIndex=o.ZIndex+1})
   o:GetPropertyChangedSignal("Text"):Connect(function()
    display.Text=o.Text
    display.Visible=o.Text~=""
   end)
   if icon then
-   local g=glyph(o,icon,accent and ink or gold)
-   if label=="" and (icon=="hide" or icon=="close") then g.Position=U(.5,-10,.5,-10)
-   else
-    local iconBox=round(box(o,U(0,9,.5,-14),px(28,28),accent and rgb(255,222,123) or rgb(10,16,29),0),9)
-    iconBox.ZIndex=o.ZIndex+1
-    g.Parent=iconBox
-    g.Position=px(4,4)
-    g.Size=px(20,20)
-    g.ZIndex=iconBox.ZIndex+1
-   end
+   local g=glyph(o,icon,iconTint)
+   g.Position=(icon=="hide" or icon=="close") and U(.5,-9,.5,-9) or U(0,11,.5,-9)
+   g.Size=px(18,18)
   end
-  if icon and label~="" then
-   make("UIGradient",o,{Rotation=88,Color=ColorSequence.new(rgb(255,255,255),accent and rgb(255,214,160) or rgb(177,196,231))})
-   display.Font=Enum.Font.GothamBold
-  end
-  local rest=icon and .84 or 1
+  if accent then display.Font=Enum.Font.BuilderSansBold end
+  local rest=label=="" and 1 or .15
   local pivot=make("UIScale",o,{Scale=1})
-  local stroke=make("UIStroke",o,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=accent and gold or muted,Transparency=rest,Thickness=1})
+  local stroke=make("UIStroke",o,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=accent and primary or rgb(42,42,42),Transparency=rest,Thickness=1})
   local function press(down)
    ease(pivot,down and .08 or .16,{Scale=down and .974 or 1})
-   ease(stroke,.14,{Transparency=down and .1 or rest})
+   ease(stroke,.14,{Transparency=down and 0 or rest,Color=down and rgb(82,82,92) or (accent and primary or rgb(42,42,42))})
    if label~="" then ease(o,.16,{BackgroundColor3=down and pressed or normal}) end
   end
   o.MouseButton1Down:Connect(function() press(true) end)
@@ -476,7 +457,7 @@ local function buildUI()
   serial=serial+1
   if activeTween then activeTween:Cancel() end
  end)
- local rail=round(box(panel,px(8,8),U(0,154,1,-16),rgb(12,14,22),.02),16)
+ local rail=round(box(panel,px(8,8),U(0,154,1,-16),rgb(23,23,24),.02),7)
  local brand=round(box(rail,px(11,10),px(31,31),rgb(4,7,14),0),10)
  local brandText=title(brand,"ADZ",px(0,0),U(1,0,1,0),9,gold)
  brandText.TextXAlignment=Enum.TextXAlignment.Center brandText.TextYAlignment=Enum.TextYAlignment.Center
@@ -501,7 +482,7 @@ local function buildUI()
   label.TextXAlignment=Enum.TextXAlignment.Center
   return frame,label
  end
- local seaChip,seaLabel=chip(panel,"SEA "..currentSea(),U(1,-286,0,18),px(83,26),gold)
+ local seaChip,seaLabel=chip(panel,"SEA "..currentSea(),U(1,-286,0,18),px(83,26),iconTint)
  local jobChip,jobLabel=chip(panel,"JOB "..game.JobId:sub(1,8),U(1,-196,0,18),px(122,26),muted)
  local liveChip,liveLabel=chip(panel,"● LIVE",px(396,56),px(74,22),rgb(91,220,133))
  local status=title(panel,"Chọn sự kiện để xem máy chủ",U(0,180,1,-46),U(1,-195,0,41),13,muted)
@@ -516,7 +497,7 @@ local function buildUI()
  local mobileColumns=4
  local mobileRows=math.ceil(#names/mobileColumns)
  local nav=box(panel,px(15,63),px(140,270),ink,1)
- local bar=round(box(nav,px(0,0),px(3,36),gold),2)
+ local bar=round(box(nav,px(0,0),px(4,13),primary),2)
  bar.ZIndex=3
  local symbols={"server","search","item","boss","task","manual","more","settings"}
  local icons={}
@@ -527,17 +508,19 @@ local function buildUI()
   section.Text=names[n] sub.Text=subtitles[n]
   for i,b in ipairs(tabs) do
    pages[i].Visible=i==n
-   captions[i].TextColor3=i==n and gold or muted
-   b.BackgroundColor3=i==n and rgb(58,46,25) or rgb(23,33,49)
+   captions[i].TextColor3=i==n and pale or muted
+   captions[i].Font=i==n and Enum.Font.BuilderSansBold or Enum.Font.BuilderSansMedium
+   b.BackgroundColor3=i==n and rgb(40,40,43) or rgb(28,28,30)
    b.BackgroundTransparency=i==n and .05 or 1
-  tintIcon(icons[i],i==n and gold or muted)
+  tintIcon(icons[i],i==n and iconTint or muted)
   end
   local x,y=wide and 178 or 14,wide and 64 or 154
   pages[n].Position=px(x+8,y)
   ease(pages[n],.22,{Position=px(x,y)})
   local mobileColumn=(n-1)%mobileColumns
   local mobileRow=math.floor((n-1)/mobileColumns)
-  ease(bar,.2,{Position=wide and px(0,4+(n-1)*45) or U(mobileColumn/mobileColumns,4,0,mobileRow*45+41)})
+  bar.Size=wide and px(4,4) or px(5,3)
+  ease(bar,.45,{Size=wide and px(4,13) or px(22,3),Position=wide and px(1,14+(n-1)*45) or U((mobileColumn+.5)/mobileColumns,-11,0,mobileRow*45+41)})
  end
  for i,s in ipairs(names) do
   local n=i
@@ -559,35 +542,35 @@ local function buildUI()
   showPage(toItems and 3 or 5)
  end
  local function scroll(parent)
-  local o=make("ScrollingFrame",parent,{Active=true,ScrollingEnabled=true,BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=8,ScrollBarImageColor3=gold,AutomaticCanvasSize=Enum.AutomaticSize.None,CanvasSize=px(0,0),Size=U(1,0,1,0),ScrollingDirection=Enum.ScrollingDirection.Y})
+  local o=make("ScrollingFrame",parent,{Active=true,ScrollingEnabled=true,BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=rgb(1,76,105),AutomaticCanvasSize=Enum.AutomaticSize.None,CanvasSize=px(0,0),Size=U(1,0,1,0),ScrollingDirection=Enum.ScrollingDirection.Y})
   make("UIListLayout",o,{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
   return o
  end
- local itemInventory=round(box(item,px(0,0),px(1,1),rgb(16,19,29),.04),14)
- local inventoryTitle=title(itemInventory,"KHO VẬT PHẨM",px(14,8),U(1,-28,0,25),15,gold)
+ local itemInventory=round(box(item,px(0,0),px(1,1),rgb(22,22,23),.04),7)
+ local inventoryTitle=title(itemInventory,"KHO VẬT PHẨM",px(14,8),U(1,-28,0,25),15,pale)
  local inventoryStatus=title(itemInventory,"Chưa tải kho đồ",px(14,33),U(1,-28,0,19),11,muted)
  local inventoryList=scroll(itemInventory)
  inventoryList.Position=px(10,59) inventoryList.Size=U(1,-20,1,-69)
- local bossInfo=round(box(bossPage,px(0,0),px(1,1),rgb(16,19,29),.04),14)
- local bossInfoTitle=title(bossInfo,"BOSS GẦN NHÂN VẬT",px(14,8),U(1,-28,0,25),15,gold)
+ local bossInfo=round(box(bossPage,px(0,0),px(1,1),rgb(22,22,23),.04),7)
+ local bossInfoTitle=title(bossInfo,"BOSS GẦN NHÂN VẬT",px(14,8),U(1,-28,0,25),15,pale)
  local bossStatus=title(bossInfo,"Chưa bật săn boss",px(14,35),U(1,-28,0,20),12,muted)
  bossStatus.TextWrapped=true
  local bossInfoText=title(bossInfo,"Phạm vi mục tiêu: 12 stud\n\nChọn vũ khí ở tab Vật phẩm, chọn boss bên trái, rồi bật chế độ săn. Trạng thái và lỗi runtime sẽ hiện ở thanh trạng thái phía trên.",px(14,70),U(1,-28,1,-84),13,pale)
  bossInfoText.TextWrapped=true bossInfoText.TextYAlignment=Enum.TextYAlignment.Top
- local moreActions=round(box(more,px(0,0),px(1,1),rgb(16,19,29),.04),14)
+ local moreActions=round(box(more,px(0,0),px(1,1),rgb(22,22,23),.04),7)
  local moreList=scroll(moreActions)
  moreList.Position=px(10,10) moreList.Size=U(1,-20,1,-20)
- local historyCard=round(box(more,px(0,0),px(1,1),rgb(16,19,29),.04),14)
- local historyTitle=title(historyCard,"NHẬT KÝ PHIÊN",px(14,8),U(1,-140,0,25),12,gold)
+ local historyCard=round(box(more,px(0,0),px(1,1),rgb(22,22,23),.04),7)
+ local historyTitle=title(historyCard,"NHẬT KÝ PHIÊN",px(14,8),U(1,-140,0,25),12,pale)
  local history=scroll(historyCard)
  history.Position=px(10,40) history.Size=U(1,-20,1,-50)
  local function serverRow(parent,number,nameText,metaText,fn)
-  local row=round(box(parent,px(0,0),U(1,-6,0,70),rgb(17,25,39),.01),14)
+  local row=round(box(parent,px(0,0),U(1,-6,0,70),rgb(30,30,32),.01),7)
   row.Name="ADZServerRow"
-  local edge=make("UIStroke",row,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(77,96,126),Transparency=.52,Thickness=1})
-  local marker=round(box(row,px(10,12),px(32,32),rgb(10,17,29),.02),10)
-  make("UIStroke",marker,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=gold,Transparency=.28,Thickness=1})
-  local numberText=title(marker,string.format("%02d",number),px(0,0),U(1,0,1,0),11,gold)
+  local edge=make("UIStroke",row,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(60,60,60),Transparency=.52,Thickness=1})
+  local marker=round(box(row,px(10,12),px(32,32),rgb(23,23,24),.02),10)
+  make("UIStroke",marker,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=primary,Transparency=.28,Thickness=1})
+  local numberText=title(marker,string.format("%02d",number),px(0,0),U(1,0,1,0),11,iconTint)
   numberText.TextXAlignment=Enum.TextXAlignment.Center numberText.TextYAlignment=Enum.TextYAlignment.Center
   local name=title(row,nameText or "Máy chủ",px(53,10),U(1,-145,0,21),14,pale)
   name.TextTruncate=Enum.TextTruncate.AtEnd
@@ -613,30 +596,38 @@ local function buildUI()
   fitRow()
   local function highlight()
    local active=joinButton.Text=="Đã chọn"
-   ease(edge,.16,{Color=active and gold or rgb(77,96,126),Transparency=active and .05 or .52})
-   ease(marker,.16,{BackgroundColor3=active and rgb(100,70,22) or rgb(10,17,29)})
-   ease(row,.16,{BackgroundColor3=active and rgb(48,43,34) or rgb(17,25,39)})
+   ease(edge,.16,{Color=active and primary or rgb(60,60,60),Transparency=active and .05 or .52})
+   ease(marker,.16,{BackgroundColor3=active and rgb(61,67,135) or rgb(23,23,24)})
+   ease(row,.16,{BackgroundColor3=active and rgb(40,43,69) or rgb(30,30,32)})
   end
   joinButton:GetPropertyChangedSignal("Text"):Connect(highlight)
   row.MouseEnter:Connect(function()
-   ease(edge,.14,{Transparency=.12,Color=gold})
-   ease(row,.14,{BackgroundColor3=rgb(22,33,52)})
+   ease(edge,.14,{Transparency=.12,Color=primary})
+   ease(row,.14,{BackgroundColor3=rgb(36,36,39)})
   end)
   row.MouseLeave:Connect(function()
    if joinButton.Text=="Đã chọn" then highlight() return end
-   ease(edge,.14,{Transparency=.52,Color=rgb(77,96,126)})
-   ease(row,.14,{BackgroundColor3=rgb(17,25,39)})
+   ease(edge,.14,{Transparency=.52,Color=rgb(60,60,60)})
+   ease(row,.14,{BackgroundColor3=rgb(30,30,32)})
   end)
   return row,joinButton
  end
- local filters,results=pane(hop),round(box(hop,px(0,0),px(1,1),rgb(16,19,29),.04),14)
+ local filters,results=pane(hop),round(box(hop,px(0,0),px(1,1),rgb(22,22,23),.04),7)
  local eventList=scroll(filters)
- eventList.Position=px(6,36)
- eventList.Size=U(1,-12,1,-44)
- eventList.ScrollBarThickness=4
+ eventList.Position=px(6,50)
+ eventList.Size=U(1,-12,1,-58)
+ eventList.ScrollBarThickness=3
+ local searchBox=round(box(filters,px(6,6),U(1,-12,0,38),rgb(34,34,36)),6)
+ local searchIcon=glyph(searchBox,"search",muted)
+ searchIcon.Position=U(0,9,.5,-8) searchIcon.Size=px(16,16)
+ local eventQuery=make("TextBox",searchBox,{Text="",PlaceholderText="Tìm sự kiện",ClearTextOnFocus=false,Position=px(31,0),Size=U(1,-64,1,0),BackgroundTransparency=1,TextXAlignment=Enum.TextXAlignment.Left,TextSize=14,Font=Enum.Font.BuilderSansMedium,TextColor3=pale,PlaceholderColor3=muted})
+ local erase=control(searchBox,"",U(1,-32,0,2),px(31,34),function() eventQuery.Text="" eventQuery:ReleaseFocus() end,"close")
+ erase.BackgroundTransparency=1 erase.Visible=false
+ local noEvent=title(filters,"Không tìm thấy",px(9,60),U(1,-18,0,35),13,muted)
+ noEvent.Visible=false
  local actions=box(hop,U(0,0,1,-46),U(1,0,0,46),ink,1)
  local actionLayout=make("UIListLayout",actions,{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder})
- title(filters,"SỰ KIỆN  /  13",px(12,3),U(1,-20,0,30),12,gold)
+
  local heading=title(results,"Máy chủ phù hợp",px(14,5),U(1,-28,0,28),15)
  local list=scroll(results)
  list.Position=px(10,39) list.Size=U(1,-20,1,-49)
@@ -647,17 +638,17 @@ local function buildUI()
  empty.TextSize=13
  empty.TextXAlignment=Enum.TextXAlignment.Center
  empty.TextYAlignment=Enum.TextYAlignment.Top
- local medallion=round(box(empty,U(.5,-28,0,-69),px(56,56),rgb(47,40,28)),28)
- make("UIStroke",medallion,{Color=gold,Transparency=.7,Thickness=1})
- local lens=glyph(medallion,"search",gold)
+ local medallion=round(box(empty,U(.5,-28,0,-69),px(56,56),rgb(38,40,62)),28)
+ make("UIStroke",medallion,{Color=primary,Transparency=.7,Thickness=1})
+ local lens=glyph(medallion,"search",iconTint)
  lens.Size=px(26,26) lens.Position=px(15,15)
  for _,card in ipairs({filters,results,info,network,jobBox,shortcuts,gear,battle,goals,detail,itemInventory,bossInfo,moreActions,historyCard,settings,appearance}) do
   if card~=results then
-   card.BackgroundColor3=rgb(20,23,34)
+   card.BackgroundColor3=rgb(22,22,23)
    card.BackgroundTransparency=.015
-   make("UICorner",card,{CornerRadius=UDim.new(0,14)})
+   make("UICorner",card,{CornerRadius=UDim.new(0,7)})
   end
-  make("UIStroke",card,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(119,130,158),Transparency=.76,Thickness=1})
+  make("UIStroke",card,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(65,65,65),Transparency=.76,Thickness=1})
  end
  goals.Visible=true
  detail.Visible=true
@@ -695,14 +686,14 @@ local function buildUI()
  local guide=scroll(detail)
  guide.Position=px(12,59) guide.Size=U(1,-24,1,-166)
  guide.AutomaticCanvasSize=Enum.AutomaticSize.Y
- local itemTitle=title(detail,"",px(14,7),U(1,-28,0,26),17,gold)
+ local itemTitle=title(detail,"",px(14,7),U(1,-28,0,26),17,pale)
  local steps=title(guide,"",px(0,0),U(1,-13,0,0),14,pale)
  steps.AutomaticSize=Enum.AutomaticSize.Y
- steps.TextWrapped=true steps.TextYAlignment=Enum.TextYAlignment.Top steps.Font=Enum.Font.GothamMedium
- local overlay=round(box(panel,px(7,6),U(1,-14,1,-12),rgb(16,20,27),0),16)
+ steps.TextWrapped=true steps.TextYAlignment=Enum.TextYAlignment.Top steps.Font=Enum.Font.BuilderSansMedium
+ local overlay=round(box(panel,px(7,6),U(1,-14,1,-12),rgb(28,28,28),0),16)
  overlay.ZIndex=8 overlay.Active=true overlay.Visible=false
  local caption=title(overlay,"",px(58,6),U(1,-118,0,38),17)
- local query=round(make("TextBox",overlay,{Position=px(14,48),Size=U(1,-28,0,41),PlaceholderText="Tìm theo tên…",Text="",ClearTextOnFocus=false,TextSize=15,Font=Enum.Font.GothamMedium,BackgroundColor3=rgb(34,40,52),TextColor3=pale,PlaceholderColor3=muted,BorderSizePixel=0}),10)
+ local query=round(make("TextBox",overlay,{Position=px(14,48),Size=U(1,-28,0,41),PlaceholderText="Tìm theo tên…",Text="",ClearTextOnFocus=false,TextSize=15,Font=Enum.Font.BuilderSansMedium,BackgroundColor3=rgb(38,38,38),TextColor3=pale,PlaceholderColor3=muted,BorderSizePixel=0}),10)
  local options=scroll(overlay)
  options.Position=px(14,99) options.Size=U(1,-28,1,-159)
  local items,selected,callback={},0,nil
@@ -787,7 +778,7 @@ local function buildUI()
   status.Size=U(1,wide and -195 or -98,0,41)
   nav.Position=wide and px(15,60) or px(9,55)
   nav.Size=wide and px(140,#names*45) or U(1,-18,0,mobileRows*45)
-  bar.Size=wide and px(3,35) or U(1/mobileColumns,-8,0,3)
+  bar.Size=wide and px(4,13) or px(22,3)
   for i,b in ipairs(tabs) do
    local mobileColumn=(i-1)%mobileColumns
    local mobileRow=math.floor((i-1)/mobileColumns)
@@ -825,7 +816,7 @@ local function buildUI()
  end
  screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
  resize()
-  return {glyph=glyph,round=round,guide=guide,catalog=catalog,owned=owned,actions=actions,eventList=eventList,switchFarm=switchFarm,network=network,shortcuts=shortcuts,info=info,jobBox=jobBox,battle=battle,goals=goals,fold=fold,showPage=showPage,appearance=appearance,fallback=fallback,badge=badge,status=status,control=control,serverRow=serverRow,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize,inventoryList=inventoryList,inventoryStatus=inventoryStatus,bossStatus=bossStatus,moreList=moreList,clearHistory=clearVisibleHistory}
+  return {eventQuery=eventQuery,erase=erase,noEvent=noEvent,normalizeSearch=normalizeSearch,glyph=glyph,round=round,guide=guide,catalog=catalog,owned=owned,actions=actions,eventList=eventList,switchFarm=switchFarm,network=network,shortcuts=shortcuts,info=info,jobBox=jobBox,battle=battle,goals=goals,fold=fold,showPage=showPage,appearance=appearance,fallback=fallback,badge=badge,status=status,control=control,serverRow=serverRow,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize,inventoryList=inventoryList,inventoryStatus=inventoryStatus,bossStatus=bossStatus,moreList=moreList,clearHistory=clearVisibleHistory}
 end
 local ui=buildUI()
 local control,status,badge,list=ui.control,ui.status,ui.badge,ui.list
@@ -1231,13 +1222,14 @@ local function field(p,s,y,fn,icon,accent)
  if s=="Auto Hop • Tắt" or s=="Tự tải lại script • Tắt" then
   local pad=b:FindFirstChild("ADZControlLabel")
   if pad then pad.Size=U(1,icon and -108 or -62,1,0) pad.TextSize=12 end
-  local track=make("Frame",b,{Position=U(1,-48,.5,-10),Size=px(38,20),BorderSizePixel=0,BackgroundColor3=rgb(90,104,126)})
-  local dot=make("Frame",track,{Position=px(3,3),Size=px(14,14),BackgroundColor3=rgb(252,253,255),BorderSizePixel=0})
+  local track=make("Frame",b,{Position=U(1,-45,.5,-9),Size=px(35,18),BorderSizePixel=0,BackgroundColor3=rgb(45,45,45)})
+  local dot=make("Frame",track,{Position=px(3,3),Size=px(12,12),BackgroundColor3=rgb(175,175,185),BorderSizePixel=0})
   for _,v in ipairs({track,dot}) do make("UICorner",v,{CornerRadius=UDim.new(1,0)}) end
   b:GetPropertyChangedSignal("Text"):Connect(function()
    local on=b.Text=="Dừng Auto Hop" or b.Text:find("Bật",1,true)~=nil
-   track.BackgroundColor3=on and rgb(22,176,138) or rgb(90,104,126)
-   game:GetService("TweenService"):Create(dot,TweenInfo.new(.16),{Position=px(on and 21 or 3,3)}):Play()
+   local tween=game:GetService("TweenService")
+   tween:Create(track,TweenInfo.new(.25),{BackgroundColor3=on and rgb(61,67,135) or rgb(45,45,45)}):Play()
+   tween:Create(dot,TweenInfo.new(.25),{Position=px(on and 20 or 3,3),BackgroundColor3=on and rgb(139,148,255) or rgb(175,175,185)}):Play()
   end)
  end
  return b
@@ -1272,9 +1264,9 @@ local function draw()
  for i,b in ipairs(eventButtons) do
   local active=mode~=4 and i==index+1
   b.BackgroundTransparency=active and .08 or .87
-  b.ADZControlLabel.TextColor3=active and rgb(255,214,107) or rgb(207,218,234)
+  b.ADZControlLabel.TextColor3=active and rgb(255,255,255) or rgb(200,200,200)
   b.SelectedBar.Visible=active
-  b.ADZControlLabel.Font=active and Enum.Font.GothamBold or Enum.Font.GothamMedium
+  b.ADZControlLabel.Font=active and Enum.Font.BuilderSansBold or Enum.Font.BuilderSansMedium
  end
  source.Text="Nguồn: "..providers[mode]
 end
@@ -1282,6 +1274,7 @@ for i,text in ipairs(labels) do
  local key=i-1
  local b=control(ui.eventList,key==0 and "Tất cả sự kiện" or text,px(0,0),U(1,-7,0,44),function()
   if running or pending then status.Text="Đang có tác vụ khác" return end
+  if ui.eventQuery:IsFocused() then ui.eventQuery:ReleaseFocus() end
   if busy and index==key and mode~=4 then return end
   reset()
   index=key
@@ -1294,13 +1287,26 @@ for i,text in ipairs(labels) do
  caption.Position=px(32,0)
  caption.Size=U(1,-34,1,0)
  caption.TextWrapped=true
- local pic=ui.glyph(b,eventIcons[i],rgb(205,175,118))
+ local pic=ui.glyph(b,eventIcons[i],rgb(211,211,221))
  pic.Position=U(0,9,.5,-9) pic.Size=px(18,18)
- local marker=make("Frame",b,{Name="SelectedBar",Position=U(0,3,.5,-12),Size=px(3,24),BackgroundColor3=rgb(255,202,72),BorderSizePixel=0,Visible=false})
+ local marker=make("Frame",b,{Name="SelectedBar",Position=U(0,2,.5,-7),Size=px(4,14),BackgroundColor3=rgb(88,101,242),BorderSizePixel=0,Visible=false})
  make("UICorner",marker,{CornerRadius=UDim.new(0,2)})
  eventButtons[i]=b
 end
 ui.eventList.CanvasSize=px(0,#labels*50-6)
+ui.eventQuery:GetPropertyChangedSignal("Text"):Connect(function()
+ local q=ui.normalizeSearch(ui.eventQuery.Text)
+ local count=0
+ for i,b in ipairs(eventButtons) do
+  local words=labels[i].." "..(i==1 and "all" or EVENT_DEFS[i-1].Key)
+  b.Visible=ui.normalizeSearch(words):find(q,1,true)~=nil
+  if b.Visible then count=count+1 end
+ end
+ ui.erase.Visible=ui.eventQuery.Text~=""
+ ui.noEvent.Visible=count==0
+ ui.eventList.CanvasSize=px(0,math.max(0,count*50-6))
+ ui.eventList.CanvasPosition=Vector2.zero
+end)
 if index>2 and mode~=4 then ui.eventList.CanvasPosition=Vector2.new(0,(index-2)*50) end
 label(ui.network,"NGUỒN DỮ LIỆU",0)
 source=field(ui.network,"",24,function()
@@ -1402,7 +1408,7 @@ field(ui.appearance,"Khôi phục giao diện mặc định",235,function()
 end,"refresh")
 local function note(p,text,y,h)
  local t=ui.title(p,text,px(4,y),U(1,-8,0,h),13,rgb(190,202,219))
- t.TextWrapped=true t.Font=Enum.Font.GothamMedium
+ t.TextWrapped=true t.Font=Enum.Font.BuilderSansMedium
  return t
 end
 note(ui.network,"QuantumOnyx quét đủ 13 event endpoint; RealKid dùng query riêng theo bảng target của RealKid Hop. Server công khai dùng danh sách Roblox và ưu tiên ReplicatedStorage.__ServerBrowser như Teddy.",73,74)
@@ -1446,7 +1452,7 @@ field(ui.info,"Tìm server ít người",149,function()
 end,"hop")
 field(ui.info,"Rejoin server",204,rejoin,"refresh")
 label(ui.jobBox,"HOP THỦ CÔNG",0)
-local entry=make("TextBox",ui.jobBox,{Position=px(0,24),Size=U(1,0,0,69),PlaceholderText="Dán Job ID vào đây",ClearTextOnFocus=false,Text="",TextWrapped=true,TextSize=14,Font=Enum.Font.GothamMedium,BackgroundColor3=rgb(13,19,31),TextColor3=rgb(239,243,252),BorderSizePixel=0})
+local entry=make("TextBox",ui.jobBox,{Position=px(0,24),Size=U(1,0,0,69),PlaceholderText="Dán Job ID vào đây",ClearTextOnFocus=false,Text="",TextWrapped=true,TextSize=14,Font=Enum.Font.BuilderSansMedium,BackgroundColor3=rgb(32,32,34),TextColor3=rgb(239,243,252),BorderSizePixel=0})
 make("UICorner",entry,{CornerRadius=UDim.new(0,12)})
 field(ui.jobBox,"Vào máy chủ",105,function()
  local id=entry.Text:match("^%s*(.-)%s*$"):lower()
@@ -1503,7 +1509,7 @@ end
 local inventoryNonce=0
 local inventorySnapshot,redrawItems
 local round=ui.round
-local gold,pale=rgb(255,201,74),rgb(242,245,251)
+local gold,pale=rgb(186,193,255),rgb(255,255,255)
 local function renderInventory(items)
  for _,child in ipairs(ui.inventoryList:GetChildren()) do
   if child:IsA("Frame") then child:Destroy() end
@@ -1518,9 +1524,9 @@ local function renderInventory(items)
  end
  table.sort(rows,function(a,b) return a.Name:lower()<b.Name:lower() end)
  for i,item in ipairs(rows) do
-  local row=round(make("Frame",ui.inventoryList,{Size=U(1,-6,0,52),BackgroundColor3=rgb(17,25,39),BackgroundTransparency=.01,BorderSizePixel=0,LayoutOrder=i}),10)
-  make("UIStroke",row,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(77,96,126),Transparency=.58,Thickness=1})
-  local mark=round(make("Frame",row,{Position=px(10,10),Size=px(30,30),BackgroundColor3=rgb(10,17,29),BorderSizePixel=0}),9)
+  local row=round(make("Frame",ui.inventoryList,{Size=U(1,-6,0,52),BackgroundColor3=rgb(30,30,32),BackgroundTransparency=.01,BorderSizePixel=0,LayoutOrder=i}),10)
+  make("UIStroke",row,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(60,60,60),Transparency=.58,Thickness=1})
+  local mark=round(make("Frame",row,{Position=px(10,10),Size=px(30,30),BackgroundColor3=rgb(23,23,24),BorderSizePixel=0}),9)
   local icon=ui.glyph(mark,item.Type=="Sword" and "blade" or "item",gold)
   icon.Position=px(4,4)
   local name=ui.title(row,item.Name,px(50,7),U(1,-64,0,19),13,pale)
@@ -1995,7 +2001,7 @@ do
  local function paint()
   for i,button in pairs(entries) do
    button.BackgroundTransparency=i==choice and .02 or .57
-   button.ADZControlLabel.TextColor3=i==choice and gold or pale
+   button.ADZControlLabel.TextColor3=i==choice and pale or rgb(185,185,185)
    button.FocusMark.Visible=i==choice
   end
   ui.itemTitle.Text=names[choice]
@@ -2022,6 +2028,7 @@ do
    ui.guide.CanvasPosition=Vector2.zero
    return
   end
+  ui.eventQuery.Text=""
   reset() index=hints[choice] mode=1 draw() save() ui.showPage(2) refresh(false)
  end,"search")
  for order,id in ipairs({3,4,5,6,1,2}) do
@@ -2031,7 +2038,7 @@ do
    choice=key paint() ui.guide.CanvasPosition=Vector2.zero status.Text=names[key]
   end,icons[key])
   b.LayoutOrder=order
-  make("Frame",b,{Name="FocusMark",Position=U(1,-6,.5,-11),Size=px(3,22),BorderSizePixel=0,BackgroundColor3=gold})
+  make("Frame",b,{Name="FocusMark",Position=U(1,-6,.5,-11),Size=px(4,16),BorderSizePixel=0,BackgroundColor3=rgb(88,101,242)})
   entries[key]=b
  end
  control(ui.goals,"Vũ khí",U(0,6,1,-49),U(.5,-9,0,43),function() ui.switchFarm(true) end,"blade")
