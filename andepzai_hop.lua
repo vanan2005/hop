@@ -305,40 +305,47 @@ local function buildUI()
  local function title(parent,s,pos,size,n,color)
   return make("TextLabel",parent,{Position=pos,Size=size,Text=s,TextSize=n,TextColor3=color or pale,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left,BackgroundTransparency=1})
  end
- -- Text glyphs stay crisp on mobile and avoid executor-dependent asset IDs.
- local symbols={
-  hop="↗",task="✓",close="×",hide="−",blade="⚔",boss="♢",refresh="↻",
-  play="▶",event="◇",source="▥",auto="ϟ",lever="╱",race="◇",music="♫",
-  dual="⚔",torch="♨",server="▣",search="⌕",list="☷",bell="◉",settings="⚙",swords="⚔",
+ -- Icon paths use a 22-unit grid.
+ local art={
+  server={{3,3,19,3,19,9,3,9,3,3},{3,13,19,13,19,19,3,19,3,13},{6,6,8,6},{6,16,8,16}},
+  search={{15,9,14,5,10,3,6,4,3,8,4,12,8,15,12,14,15,11,15,9},{13,13,20,20}},
+  item={{3,7,11,3,19,7,19,16,11,20,3,16,3,7,11,11,19,7},{11,11,11,20},{7,5,15,9}},
+  boss={{3,6,7,11,11,4,15,11,19,6,17,16,5,16,3,6},{6,19,16,19}},
+  blade={{3,19,8,14},{4,11,11,18},{6,13,15,4,19,3,18,7,9,16}},
+  torch={{8,20,14,14,17,7,16,3,12,5,4,13},{4,17,11,10}},
+  dual={{3,3,7,4,18,15},{3,3,4,7,15,18},{19,3,15,4,12,7},{19,3,18,7,15,10},{8,13,3,18},{4,12,10,18},{12,18,18,12}},
+  music={{9,16,9,5,19,3,19,14},{9,9,19,7},{9,16,7,19,3,19,3,16,6,14,9,15},{19,14,17,17,14,17,14,14,17,12,19,13}},
+  race={{4,17,11,10,18,17},{4,10,11,3,18,10}},
+  lever={{3,19,5,15,17,15,19,19,3,19},{11,15,15,7},{13,5,15,2,19,4,17,8,13,5}},
+  task={{3,6,3,19,19,19,19,5,15,5},{7,3,15,3,15,7,7,7,7,3},{3,5,7,5},{7,12,10,15,15,10}},
+  manual={{3,5,5,5},{9,5,19,5},{3,11,5,11},{9,11,19,11},{3,17,5,17},{9,17,19,17}},
+  more={{3,4,9,4,9,10,3,10,3,4},{13,4,19,4,19,10,13,10,13,4},{3,14,9,14,9,20,3,20,3,14},{13,17,19,17},{16,14,16,20}},
+  settings={{3,6,19,6},{7,3,7,9},{3,16,19,16},{15,13,15,19}},
+  refresh={{4,10,6,5,12,3,18,7,18,3},{18,7,13,7},{18,12,16,17,10,19,4,15,4,19},{4,15,9,15}},
+  hop={{3,6,19,6,15,2},{19,6,15,10},{19,16,3,16,7,12},{3,16,7,20}},
+  event={{3,9,7,4,15,4,19,9,11,19,3,9,19,9},{7,4,11,19,15,4}},
+  source={{4,18,4,14},{11,18,11,9},{18,18,18,4}},
+  hide={{4,11,18,11}},close={{5,5,17,17},{5,17,17,5}},play={{6,3,19,11,6,19,6,3}},
+  auto={{13,2,4,13,10,13,9,20,18,9,12,9,13,2}}
  }
- local iconAssets={
-  server="rbxassetid://72203285684743",
-  search="rbxassetid://76100135911825",
-  swords="rbxassetid://89815227241465",
-  task="rbxassetid://89745363802733",
-  bell="rbxassetid://139722329189430",
-  settings="rbxassetid://101463883805422",
-  hop="rbxassetid://119271040819486",
-  event="rbxassetid://93032826374472",
-  list="rbxassetid://125776467998184",
-  boss="rbxassetid://111725241873349",
-  item="rbxassetid://138696307419367",
-  manual="rbxassetid://117368273793473",
-  more="rbxassetid://94036333231756",
- }
+ art.swords=art.dual art.list=art.manual
  local function glyph(parent,name,color)
-  local asset=iconAssets[name]
-  if asset then
-   return make("ImageLabel",parent,{BackgroundTransparency=1,Image=asset,ImageColor3=color,ScaleType=Enum.ScaleType.Fit,Position=U(0,0,.5,-11),Size=px(22,22),ZIndex=parent.ZIndex+1})
+  local g=box(parent,U(0,0,.5,-11),px(22,22),ink,1)
+  g.ZIndex=parent.ZIndex+1
+  for _,path in ipairs(art[name] or art.event) do
+   for i=1,#path-2,2 do
+    local x,y,u,v=path[i],path[i+1],path[i+2],path[i+3]
+    local length=math.sqrt((u-x)^2+(v-y)^2)
+    local line=box(g,U((x+u)/44,0,(y+v)/44,0),U(length/22,1,0,2),color)
+    line.AnchorPoint=Vector2.new(.5,.5)
+    line.Rotation=math.deg(math.atan2(v-y,u-x))
+    line.ZIndex=g.ZIndex+1
+   end
   end
-  local g=title(parent,symbols[name] or "•",U(0,0,.5,-11),px(22,22),20,color)
-  g.Font=Enum.Font.GothamBold
-  g.TextXAlignment=Enum.TextXAlignment.Center
-  g.TextYAlignment=Enum.TextYAlignment.Center
   return g
  end
  local function tintIcon(icon,color)
-  if icon:IsA("ImageLabel") then icon.ImageColor3=color else icon.TextColor3=color end
+  for _,line in ipairs(icon:GetChildren()) do line.BackgroundColor3=color end
  end
  local shell=round(box(screen,px(0,0),px(1,1),rgb(255,255,255),preferences.glass),21)
  shell.Visible=false
@@ -498,7 +505,7 @@ local function buildUI()
  status.TextWrapped=true
  local line=box(panel,U(0,178,1,-48),U(1,-196,0,1),muted,.78)
  local function pane(p) return box(p,px(0,0),U(1,0,1,0),ink,1) end
- local names={"Máy chủ","Auto Hop","Vật phẩm","Boss","Nhiệm vụ","Hop thủ công","Tiện ích","Cài đặt"}
+ local names={"Máy chủ","Auto Hop","Kho đồ","Boss","Lấy vật phẩm","Hop thủ công","Tiện ích","Cài đặt"}
  local subtitles={"Phiên hiện tại và nguồn dữ liệu","Chọn sự kiện và tìm máy chủ","Kho đồ và trang bị đang dùng","Boss gần nhân vật","Nhiệm vụ và vật phẩm cần lấy","Vào máy chủ bằng Job ID","Thao tác nhanh và nhật ký","Máy chủ và giao diện"}
  local hints={"Thông tin máy chủ hiện tại",status.Text,"Chọn trang bị hoặc tải kho đồ","Chọn boss và bán kính 12 stud","Chọn nhiệm vụ để xem hướng dẫn","Chỉ nhập Job ID của cùng bản đồ","Thao tác nhanh và nhật ký phiên","Thay đổi tự áp dụng"}
  local captions={}
@@ -668,8 +675,17 @@ local function buildUI()
   end
   history.CanvasSize=px(0,#records*45)
  end)
+ local catalog=scroll(goals)
+ catalog.Position=px(7,33) catalog.Size=U(1,-14,1,-90)
+ catalog.CanvasSize=px(0,294)
+ local owned=title(detail,"",px(14,34),U(1,-28,0,20),12,muted)
+ owned.TextTruncate=Enum.TextTruncate.AtEnd
+ local guide=scroll(detail)
+ guide.Position=px(12,59) guide.Size=U(1,-24,1,-166)
+ guide.AutomaticCanvasSize=Enum.AutomaticSize.Y
  local itemTitle=title(detail,"",px(14,7),U(1,-28,0,26),17,gold)
- local steps=title(detail,"",px(14,36),U(1,-28,1,-94),14,pale)
+ local steps=title(guide,"",px(0,0),U(1,-13,0,0),14,pale)
+ steps.AutomaticSize=Enum.AutomaticSize.Y
  steps.TextWrapped=true steps.TextYAlignment=Enum.TextYAlignment.Top steps.Font=Enum.Font.GothamMedium
  local overlay=round(box(panel,px(7,6),U(1,-14,1,-12),rgb(16,20,27),0),16)
  overlay.ZIndex=8 overlay.Active=true overlay.Visible=false
@@ -766,7 +782,7 @@ local function buildUI()
    b.Position=wide and px(0,(i-1)*45) or U(mobileColumn/mobileColumns,0,0,mobileRow*45)
    b.Size=wide and px(140,41) or U(1/mobileColumns,-2,0,41)
    captions[i].TextSize=wide and 14 or 12
-   captions[i].Text=wide and names[i] or ({"Máy chủ","Auto Hop","Vật phẩm","Boss","Nhiệm vụ","Thủ công","Tiện ích","Cài đặt"})[i]
+   captions[i].Text=wide and names[i] or ({"Máy chủ","Auto Hop","Kho đồ","Boss","Lấy đồ","Thủ công","Tiện ích","Cài đặt"})[i]
    icons[i].Position=wide and U(0,11,.5,-10) or U(.5,-10,0,1)
    captions[i].Position=px(wide and 40 or 0,wide and 0 or 20)
    captions[i].Size=U(1,wide and -42 or 0,1,wide and 0 or -20)
@@ -788,7 +804,7 @@ local function buildUI()
   layoutPair(info,network,241)
   layoutPair(gear,itemInventory,241)
   layoutPair(battle,bossInfo,241)
-  layoutPair(goals,detail,241)
+  layoutPair(goals,detail,267)
   layoutPair(jobBox,shortcuts,241)
   layoutPair(moreActions,historyCard,241)
   layoutPair(settings,appearance,241)
@@ -797,7 +813,7 @@ local function buildUI()
  end
  screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
  resize()
-  return {actions=actions,eventList=eventList,switchFarm=switchFarm,network=network,shortcuts=shortcuts,info=info,jobBox=jobBox,battle=battle,goals=goals,fold=fold,showPage=showPage,appearance=appearance,fallback=fallback,badge=badge,status=status,control=control,serverRow=serverRow,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize,inventoryList=inventoryList,inventoryStatus=inventoryStatus,bossStatus=bossStatus,moreList=moreList,clearHistory=clearVisibleHistory}
+  return {glyph=glyph,round=round,guide=guide,catalog=catalog,owned=owned,actions=actions,eventList=eventList,switchFarm=switchFarm,network=network,shortcuts=shortcuts,info=info,jobBox=jobBox,battle=battle,goals=goals,fold=fold,showPage=showPage,appearance=appearance,fallback=fallback,badge=badge,status=status,control=control,serverRow=serverRow,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize,inventoryList=inventoryList,inventoryStatus=inventoryStatus,bossStatus=bossStatus,moreList=moreList,clearHistory=clearVisibleHistory}
 end
 local ui=buildUI()
 local control,status,badge,list=ui.control,ui.status,ui.badge,ui.list
@@ -1440,7 +1456,7 @@ field(ui.battle,"Tìm boss đã chọn",162,function()
   draw() save() ui.showPage(2) refresh(false)
  end
 end,"event")
-field(ui.battle,"Mở Nhiệm vụ",216,function() ui.showPage(5) end,"task")
+field(ui.battle,"Mở Lấy vật phẩm",216,function() ui.showPage(5) end,"task")
 local selected,weaponButton,combatButton
 local enabled=false
 local bosses={["rip_indra"]=true,["rip_indra True Form"]=true,["Dough King"]=true,Longma=true,Urban=true,Deandre=true,Diablo=true,["Factory Core"]=true,Core=true}
@@ -1461,6 +1477,9 @@ local function tools()
  return names,found
 end
 local inventoryNonce=0
+local inventorySnapshot,redrawItems
+local round=ui.round
+local gold,pale=rgb(255,201,74),rgb(242,245,251)
 local function renderInventory(items)
  for _,child in ipairs(ui.inventoryList:GetChildren()) do
   if child:IsA("Frame") then child:Destroy() end
@@ -1478,8 +1497,8 @@ local function renderInventory(items)
   local row=round(make("Frame",ui.inventoryList,{Size=U(1,-6,0,52),BackgroundColor3=rgb(17,25,39),BackgroundTransparency=.01,BorderSizePixel=0,LayoutOrder=i}),10)
   make("UIStroke",row,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(77,96,126),Transparency=.58,Thickness=1})
   local mark=round(make("Frame",row,{Position=px(10,10),Size=px(30,30),BackgroundColor3=rgb(10,17,29),BorderSizePixel=0}),9)
-  local markText=ui.title(mark,"◇",px(0,0),U(1,0,1,0),15,gold)
-  markText.TextXAlignment=Enum.TextXAlignment.Center markText.TextYAlignment=Enum.TextYAlignment.Center
+  local icon=ui.glyph(mark,item.Type=="Sword" and "blade" or "item",gold)
+  icon.Position=px(4,4)
   local name=ui.title(row,item.Name,px(50,7),U(1,-64,0,19),13,pale)
   name.TextTruncate=Enum.TextTruncate.AtEnd
   local meta={}
@@ -1496,6 +1515,8 @@ local function renderInventory(items)
  ui.inventoryList.CanvasSize=px(0,#rows*58)
 end
 local function loadInventory()
+ inventorySnapshot=nil
+ if redrawItems then redrawItems() end
  inventoryNonce=inventoryNonce+1
  local token=inventoryNonce
  ui.inventoryStatus.Text="Đang đọc kho đồ…"
@@ -1505,7 +1526,12 @@ local function loadInventory()
  if token~=inventoryNonce then return end
  if not ok then ui.inventoryStatus.Text="getInventory thất bại: "..tostring(result):sub(1,70) return end
  if type(result)~="table" then ui.inventoryStatus.Text="getInventory trả về dữ liệu không hợp lệ" return end
+ inventorySnapshot={}
+ for _,v in pairs(result) do
+  if type(v)=="table" and type(v.Name)=="string" then inventorySnapshot[v.Name]=v end
+ end
  renderInventory(result)
+ if redrawItems then redrawItems() end
 end
 field(ui.gear,"Tải lại kho vật phẩm",207,loadInventory,"refresh",true)
 task.spawn(function()
@@ -1578,7 +1604,7 @@ end)
 -- Banana hub and the 650739-byte Lua in the supplied archive. Remote behavior
 -- remains runtime-checked because the supplied references target changing game data.
 local jobs={"V2 → V3","Gạt cần","Yama","Tushita","CDK","Soul Guitar"}
-local choice,epoch=1,0
+local choice,epoch=3,0
 local start
 local function stopJob(msg)
  epoch=epoch+1
@@ -1937,25 +1963,59 @@ local descriptions={
  "Sea 3   •   Soul Guitar / Skull Guitar\n\n1. Cầu nguyện vào đêm trăng tròn.\n2. Hạ đồng thời 6 zombie, giải bia mộ.\n3. Gặp Ghost, chỉnh bảng và màu sàn.\n4. Kiểm tra vật liệu trước khi chế tạo."
 }
 local hints={0,5,6,1,11,3}
-local picker,related
-local function paint()
- picker.Text=jobs[choice]
- ui.itemTitle.Text=jobs[choice]
- ui.steps.Text=descriptions[choice]
- related.Text="Tìm server • "..labels[hints[choice]+1]
+local related
+do
+ local entries={}
+ local icons={"race","lever","blade","torch","dual","music"}
+ local names={"Nâng tộc V2 → V3","Gạt cần đền thời gian","Yama","Tushita","Cursed Dual Katana","Soul Guitar"}
+ local function paint()
+  for i,button in pairs(entries) do
+   button.BackgroundTransparency=i==choice and .02 or .57
+   button.ADZControlLabel.TextColor3=i==choice and gold or pale
+   button.FocusMark.Visible=i==choice
+  end
+  ui.itemTitle.Text=names[choice]
+  ui.steps.Text=descriptions[choice]
+  local v=inventorySnapshot and (inventorySnapshot[names[choice]] or (choice==6 and inventorySnapshot["Skull Guitar"]))
+  local line=choice<3 and "Tiến độ kiểm tra khi bắt đầu" or not inventorySnapshot and "Kho chưa xác nhận" or v and "Đã có trong kho" or "Không thấy trong kho vừa tải"
+  if v and (v.Mastery or v.MasteryLevel) then line=line.."  •  Mastery "..tostring(v.Mastery or v.MasteryLevel) end
+  ui.owned.Text=line
+  related.Text=choice==5 and "Kiểm tra Yama và Tushita" or choice==1 and "Xem máy chủ" or "Tìm  •  "..labels[hints[choice]+1]
+ end
+ redrawItems=paint
+ label(ui.goals,"   LẤY VẬT PHẨM   /   NHIỆM VỤ",5)
+ related=control(ui.detail,"",U(0,12,1,-100),U(1,-24,0,41),function()
+  if running or pending then status.Text="Đang có tác vụ khác" return end
+  if choice==5 then
+   loadInventory()
+   if choice~=5 then return end
+   if not inventorySnapshot then status.Text=ui.inventoryStatus.Text return end
+   local function info(name)
+    local v=inventorySnapshot[name]
+    return name.." • "..(v and ("Mastery "..tostring(v.Mastery or v.MasteryLevel or "?")) or "Không thấy trong kho")
+   end
+   ui.steps.Text=info("Yama").."\n"..info("Tushita").."\n\n"..descriptions[5]
+   ui.guide.CanvasPosition=Vector2.zero
+   return
+  end
+  reset() index=hints[choice] mode=1 draw() save() ui.showPage(2) refresh(false)
+ end,"search")
+ for order,id in ipairs({3,4,5,6,1,2}) do
+  local key=id
+  local b=control(ui.catalog,names[key],px(0,0),U(1,-10,0,44),function()
+   if running then status.Text="Dừng nhiệm vụ trước khi đổi mục" return end
+   choice=key paint() ui.guide.CanvasPosition=Vector2.zero status.Text=names[key]
+  end,icons[key])
+  b.LayoutOrder=order
+  make("Frame",b,{Name="FocusMark",Position=U(1,-6,.5,-11),Size=px(3,22),BorderSizePixel=0,BackgroundColor3=gold})
+  entries[key]=b
+ end
+ control(ui.goals,"Vũ khí",U(0,6,1,-49),U(.5,-9,0,43),function() ui.switchFarm(true) end,"blade")
+ control(ui.goals,"Đọc kho",U(.5,3,1,-49),U(.5,-9,0,43),function()
+  loadInventory() status.Text=ui.inventoryStatus.Text
+ end,"refresh")
+ paint()
 end
-label(ui.goals,"VẬT PHẨM / NHIỆM VỤ",0)
-field(ui.goals,"Đổi vũ khí",85,function() ui.switchFarm(true) end,"blade")
-label(ui.goals,"SỰ KIỆN LIÊN QUAN",153)
-picker=field(ui.goals,"",22,function()
- if running then status.Text="Dừng nhiệm vụ trước" return end
- ui.choose("Chọn mục tiêu",jobs,choice,function(i) choice=i paint() status.Text="Đã chọn "..jobs[i] end)
-end,"task")
-related=field(ui.goals,"",178,function()
- if running then status.Text="Dừng nhiệm vụ trước" return end
- reset() index=hints[choice] mode=1 draw() save() ui.showPage(2) refresh(false)
-end,"hop")
-paint()
 local function preflight()
  if not getCommF() then
   status.Text="Thiếu ReplicatedStorage.Remotes.CommF_"
