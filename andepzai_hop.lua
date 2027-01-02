@@ -307,6 +307,12 @@ local function buildUI()
  end
  -- Icon paths use a 22-unit grid.
  local art={
+  moon={{14,2,8,3,4,7,3,12,6,17,11,20,17,18,20,14,14,15,9,11,9,6,14,2}},
+  island={{2,18,20,18},{10,18,12,9,9,6,5,6,3,9},{12,9,16,5,20,7},{12,9,14,3,10,2},{12,9,17,9,19,12}},
+  factory={{3,19,3,4,6,4,7,12,13,8,13,12,19,8,19,19,3,19},{7,15,8,15},{13,15,15,15}},
+  clock={{11,2,17,4,20,11,17,17,11,20,5,17,2,11,5,5,11,2},{11,6,11,11,15,13}},
+  fruit={{11,8,7,6,3,9,4,15,8,20,11,19,14,20,18,15,19,9,15,6,11,8,12,4,16,2}},
+
   server={{3,3,19,3,19,9,3,9,3,3},{3,13,19,13,19,19,3,19,3,13},{6,6,8,6},{6,16,8,16}},
   search={{15,9,14,5,10,3,6,4,3,8,4,12,8,15,12,14,15,11,15,9},{13,13,20,20}},
   item={{3,7,11,3,19,7,19,16,11,20,3,16,3,7,11,11,19,7},{11,11,11,20},{7,5,15,9}},
@@ -350,8 +356,8 @@ local function buildUI()
  local shell=round(box(screen,px(0,0),px(1,1),rgb(255,255,255),preferences.glass),21)
  shell.Visible=false
  shell.ClipsDescendants=true
- make("UIGradient",shell,{Rotation=58,Color=ColorSequence.new(rgb(26,38,58),rgb(7,12,22))})
- local rim=make("UIStroke",shell,{Thickness=1.2,Color=pale,Transparency=.57})
+ make("UIGradient",shell,{Rotation=58,Color=ColorSequence.new(rgb(27,31,44),rgb(10,12,19))})
+ local rim=make("UIStroke",shell,{Thickness=1.2,Color=pale,Transparency=.76})
  make("UIGradient",rim,{Rotation=37,Color=ColorSequence.new(rgb(243,246,255),rgb(68,77,98))})
  local light=round(box(shell,px(0,0),U(1,0,1,0),rgb(125,164,216),.94),21)
  make("UIGradient",light,{Rotation=64,Color=ColorSequence.new(rgb(166,208,255),rgb(253,248,242)),Transparency=NumberSequence.new(0,1)})
@@ -366,7 +372,7 @@ local function buildUI()
  local scale=make("UIScale",shell,{Scale=1})
  local panel=make("CanvasGroup",shell,{Size=U(1,0,1,0),BackgroundTransparency=1,GroupTransparency=1,ZIndex=2,ClipsDescendants=true})
  local function control(parent,label,pos,size,fn,icon,accent)
-  local normal=accent and gold or rgb(38,52,76)
+  local normal=accent and gold or rgb(39,44,60)
   local pressed=accent and rgb(255,228,137) or rgb(43,57,82)
   local textColor=accent and ink or pale
   local o=round(make("TextButton",parent,{Text=label,TextTransparency=1,Position=pos,Size=size,Font=Enum.Font.GothamMedium,TextSize=14,TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,TextColor3=textColor,TextYAlignment=Enum.TextYAlignment.Center,BackgroundColor3=normal,BackgroundTransparency=accent and 0 or .015,BorderSizePixel=0,AutoButtonColor=false}),12)
@@ -389,15 +395,15 @@ local function buildUI()
   end
   if icon and label~="" then
    make("UIGradient",o,{Rotation=88,Color=ColorSequence.new(rgb(255,255,255),accent and rgb(255,214,160) or rgb(177,196,231))})
-   o.Font=Enum.Font.GothamBold
+   display.Font=Enum.Font.GothamBold
   end
-  local rest=icon and .68 or 1
+  local rest=icon and .84 or 1
   local pivot=make("UIScale",o,{Scale=1})
   local stroke=make("UIStroke",o,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=accent and gold or muted,Transparency=rest,Thickness=1})
   local function press(down)
    ease(pivot,down and .08 or .16,{Scale=down and .974 or 1})
    ease(stroke,.14,{Transparency=down and .1 or rest})
-   ease(o,.16,{BackgroundColor3=down and pressed or normal})
+   if label~="" then ease(o,.16,{BackgroundColor3=down and pressed or normal}) end
   end
   o.MouseButton1Down:Connect(function() press(true) end)
   o.MouseButton1Up:Connect(function() press(false) end)
@@ -470,7 +476,7 @@ local function buildUI()
   serial=serial+1
   if activeTween then activeTween:Cancel() end
  end)
- local rail=round(box(panel,px(8,8),U(0,154,1,-16),rgb(7,11,19),.04),16)
+ local rail=round(box(panel,px(8,8),U(0,154,1,-16),rgb(12,14,22),.02),16)
  local brand=round(box(rail,px(11,10),px(31,31),rgb(4,7,14),0),10)
  local brandText=title(brand,"ADZ",px(0,0),U(1,0,1,0),9,gold)
  brandText.TextXAlignment=Enum.TextXAlignment.Center brandText.TextYAlignment=Enum.TextYAlignment.Center
@@ -483,12 +489,9 @@ local function buildUI()
   make("UIStroke",dot,{Color=c,Transparency=.8,Thickness=2})
   round(box(dot,px(3,2),px(5,2),pale,.55),1)
  end
- local strip=round(box(panel,U(1,-100,0,9),px(88,40),rgb(220,232,255),.91),20)
- for i,k in ipairs({"hide","close"}) do
-  local action=i==1 and fold or function() screen:Destroy() end
-  local b=control(strip,"",px(3+(i-1)*44,1),px(38,38),action,k)
-  b.BackgroundTransparency=1
- end
+ local strip=round(box(panel,U(1,-61,0,10),px(44,40),rgb(220,232,255),.93),12)
+ local minimize=control(strip,"",px(0,0),px(44,40),fold,"hide")
+ minimize.BackgroundTransparency=1
  local section=title(panel,"",px(178,6),px(245,28),18)
  local sub=title(panel,"",px(178,33),px(396,17),12,muted)
  local function chip(parent,text,pos,size,color)
@@ -498,8 +501,8 @@ local function buildUI()
   label.TextXAlignment=Enum.TextXAlignment.Center
   return frame,label
  end
- local seaChip,seaLabel=chip(panel,"SEA "..currentSea(),px(178,56),px(92,22),gold)
- local jobChip,jobLabel=chip(panel,"JOB "..game.JobId:sub(1,8),px(277,56),px(112,22),muted)
+ local seaChip,seaLabel=chip(panel,"SEA "..currentSea(),U(1,-286,0,18),px(83,26),gold)
+ local jobChip,jobLabel=chip(panel,"JOB "..game.JobId:sub(1,8),U(1,-196,0,18),px(122,26),muted)
  local liveChip,liveLabel=chip(panel,"● LIVE",px(396,56),px(74,22),rgb(91,220,133))
  local status=title(panel,"Chọn sự kiện để xem máy chủ",U(0,180,1,-46),U(1,-195,0,41),13,muted)
  status.TextWrapped=true
@@ -525,11 +528,11 @@ local function buildUI()
   for i,b in ipairs(tabs) do
    pages[i].Visible=i==n
    captions[i].TextColor3=i==n and gold or muted
-   b.BackgroundColor3=i==n and rgb(63,53,32) or rgb(23,33,49)
-   b.BackgroundTransparency=i==n and .04 or .42
+   b.BackgroundColor3=i==n and rgb(58,46,25) or rgb(23,33,49)
+   b.BackgroundTransparency=i==n and .05 or 1
   tintIcon(icons[i],i==n and gold or muted)
   end
-  local x,y=wide and 178 or 14,wide and 86 or 154
+  local x,y=wide and 178 or 14,wide and 64 or 154
   pages[n].Position=px(x+8,y)
   ease(pages[n],.22,{Position=px(x,y)})
   local mobileColumn=(n-1)%mobileColumns
@@ -560,21 +563,21 @@ local function buildUI()
   make("UIListLayout",o,{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
   return o
  end
- local itemInventory=round(box(item,px(0,0),px(1,1),rgb(9,14,24),.04),14)
+ local itemInventory=round(box(item,px(0,0),px(1,1),rgb(16,19,29),.04),14)
  local inventoryTitle=title(itemInventory,"KHO VẬT PHẨM",px(14,8),U(1,-28,0,25),15,gold)
  local inventoryStatus=title(itemInventory,"Chưa tải kho đồ",px(14,33),U(1,-28,0,19),11,muted)
  local inventoryList=scroll(itemInventory)
  inventoryList.Position=px(10,59) inventoryList.Size=U(1,-20,1,-69)
- local bossInfo=round(box(bossPage,px(0,0),px(1,1),rgb(9,14,24),.04),14)
+ local bossInfo=round(box(bossPage,px(0,0),px(1,1),rgb(16,19,29),.04),14)
  local bossInfoTitle=title(bossInfo,"BOSS GẦN NHÂN VẬT",px(14,8),U(1,-28,0,25),15,gold)
  local bossStatus=title(bossInfo,"Chưa bật săn boss",px(14,35),U(1,-28,0,20),12,muted)
  bossStatus.TextWrapped=true
  local bossInfoText=title(bossInfo,"Phạm vi mục tiêu: 12 stud\n\nChọn vũ khí ở tab Vật phẩm, chọn boss bên trái, rồi bật chế độ săn. Trạng thái và lỗi runtime sẽ hiện ở thanh trạng thái phía trên.",px(14,70),U(1,-28,1,-84),13,pale)
  bossInfoText.TextWrapped=true bossInfoText.TextYAlignment=Enum.TextYAlignment.Top
- local moreActions=round(box(more,px(0,0),px(1,1),rgb(9,14,24),.04),14)
+ local moreActions=round(box(more,px(0,0),px(1,1),rgb(16,19,29),.04),14)
  local moreList=scroll(moreActions)
  moreList.Position=px(10,10) moreList.Size=U(1,-20,1,-20)
- local historyCard=round(box(more,px(0,0),px(1,1),rgb(9,14,24),.04),14)
+ local historyCard=round(box(more,px(0,0),px(1,1),rgb(16,19,29),.04),14)
  local historyTitle=title(historyCard,"NHẬT KÝ PHIÊN",px(14,8),U(1,-140,0,25),12,gold)
  local history=scroll(historyCard)
  history.Position=px(10,40) history.Size=U(1,-20,1,-50)
@@ -626,26 +629,35 @@ local function buildUI()
   end)
   return row,joinButton
  end
- local filters,results=pane(hop),round(box(hop,px(0,0),px(1,1),rgb(9,14,24),.04),14)
+ local filters,results=pane(hop),round(box(hop,px(0,0),px(1,1),rgb(16,19,29),.04),14)
  local eventList=scroll(filters)
  eventList.Position=px(6,36)
- eventList.Size=U(1,-12,1,-190)
+ eventList.Size=U(1,-12,1,-44)
  eventList.ScrollBarThickness=4
- local actions=box(filters,U(0,6,1,-147),U(1,-12,0,142),ink,1)
+ local actions=box(hop,U(0,0,1,-46),U(1,0,0,46),ink,1)
+ local actionLayout=make("UIListLayout",actions,{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder})
  title(filters,"SỰ KIỆN  /  13",px(12,3),U(1,-20,0,30),12,gold)
  local heading=title(results,"Máy chủ phù hợp",px(14,5),U(1,-28,0,28),15)
  local list=scroll(results)
  list.Position=px(10,39) list.Size=U(1,-20,1,-49)
  local empty=title(results,"Chạm vào sự kiện ở cột trái để tìm máy chủ.",px(16,44),U(1,-32,1,-55),14,muted)
  empty.TextWrapped=true
+ empty.Position=U(0,14,.5,12)
+ empty.Size=U(1,-28,0,70)
+ empty.TextSize=13
+ empty.TextXAlignment=Enum.TextXAlignment.Center
  empty.TextYAlignment=Enum.TextYAlignment.Top
+ local medallion=round(box(empty,U(.5,-28,0,-69),px(56,56),rgb(47,40,28)),28)
+ make("UIStroke",medallion,{Color=gold,Transparency=.7,Thickness=1})
+ local lens=glyph(medallion,"search",gold)
+ lens.Size=px(26,26) lens.Position=px(15,15)
  for _,card in ipairs({filters,results,info,network,jobBox,shortcuts,gear,battle,goals,detail,itemInventory,bossInfo,moreActions,historyCard,settings,appearance}) do
   if card~=results then
-   card.BackgroundColor3=rgb(10,16,27)
+   card.BackgroundColor3=rgb(20,23,34)
    card.BackgroundTransparency=.015
    make("UICorner",card,{CornerRadius=UDim.new(0,14)})
   end
-  make("UIStroke",card,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(113,132,163),Transparency=.48,Thickness=1})
+  make("UIStroke",card,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=rgb(119,130,158),Transparency=.76,Thickness=1})
  end
  goals.Visible=true
  detail.Visible=true
@@ -754,7 +766,7 @@ local function buildUI()
  local function resize()
   local v=screen.AbsoluteSize
   wide=v.X>v.Y*1.15
-  local w,h=wide and 980 or 430,wide and 540 or 746
+  local w,h=wide and 864 or 430,wide and 464 or 746
   shell.Size=px(w,h)
   zoom=preferences.size*math.max(.1,math.min(1.14,(v.X-18)/w,(v.Y-12)/h))
   shell.AnchorPoint=Vector2.new(32/w,25/h)
@@ -765,7 +777,7 @@ local function buildUI()
   snap(phase=="open" or phase=="flying" or phase=="opening")
   rail.Size=wide and U(0,154,1,-16) or px(154,44)
   section.Visible=wide sub.Visible=wide
-  seaChip.Visible=wide jobChip.Visible=wide liveChip.Visible=wide
+  seaChip.Visible=wide jobChip.Visible=wide liveChip.Visible=false
   lights.Position=wide and U(0,26,1,-39) or U(0,14,1,-33)
   line.Position=U(0,wide and 178 or 14,1,-48)
   line.Size=U(1,wide and -196 or -28,0,1)
@@ -788,7 +800,7 @@ local function buildUI()
    captions[i].Size=U(1,wide and -42 or 0,1,wide and 0 or -20)
    captions[i].TextXAlignment=wide and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
 
-   pages[i].Size=wide and U(1,-194,1,-133) or U(1,-28,1,-205)
+   pages[i].Size=wide and U(1,-194,1,-108) or U(1,-28,1,-205)
   end
   local function layoutPair(left,right,width)
    left.Position=px(0,0)
@@ -796,10 +808,10 @@ local function buildUI()
    right.Position=wide and px(width+13,0) or px(0,259)
    right.Size=wide and U(1,-width-13,1,0) or U(1,0,1,-259)
   end
-  local leftWidth=wide and 242 or 165
-  filters.Size=U(0,leftWidth,1,0)
+  local leftWidth=wide and 215 or 165
+  filters.Size=U(0,leftWidth,1,-56)
   results.Position=px(leftWidth+9,0)
-  results.Size=U(1,-leftWidth-9,1,0)
+  results.Size=U(1,-leftWidth-9,1,-56)
   heading.TextSize=wide and 15 or 13
   layoutPair(info,network,241)
   layoutPair(gear,itemInventory,241)
@@ -1209,6 +1221,13 @@ local function label(p,s,y)
 end
 local function field(p,s,y,fn,icon,accent)
  local b=control(p,s,px(0,y),U(1,0,0,43),fn,icon,accent)
+ if p==ui.actions then
+  b.LayoutOrder=y
+  b.Size=y==0 and U(.36,-6,0,45) or y==49 and U(.28,-5,0,45) or U(.36,-5,0,45)
+  b.ADZControlLabel.TextXAlignment=Enum.TextXAlignment.Center
+  if y==98 then b.ADZControlLabel.TextSize=11 end
+  if y==0 then b.ADZControlLabel.Size=U(1,-8,1,0) b.ADZControlLabel.Position=px(4,0) end
+ end
  if s=="Auto Hop • Tắt" or s=="Tự tải lại script • Tắt" then
   local pad=b:FindFirstChild("ADZControlLabel")
   if pad then pad.Size=U(1,icon and -108 or -62,1,0) pad.TextSize=12 end
@@ -1240,6 +1259,7 @@ if not state and preferences.saved then
 end
 if preferences.saved and (preferences.saved.interval==60 or preferences.saved.interval==120) then interval=preferences.saved.interval end
 local eventButtons,source,toggle={},nil,nil
+local eventIcons={"more","boss","boss","moon","moon","island","swords","event","island","factory","clock","server","blade","fruit"}
 local function reset()
  revision=revision+1 busy=false auto=false toggle.Text="Auto Hop • Tắt" clear()
  queued=false
@@ -1251,7 +1271,7 @@ for i,d in ipairs(EVENT_DEFS) do labels[i+1]=d.Label end
 local function draw()
  for i,b in ipairs(eventButtons) do
   local active=mode~=4 and i==index+1
-  b.BackgroundTransparency=active and 0 or .58
+  b.BackgroundTransparency=active and .08 or .87
   b.ADZControlLabel.TextColor3=active and rgb(255,214,107) or rgb(207,218,234)
   b.SelectedBar.Visible=active
   b.ADZControlLabel.Font=active and Enum.Font.GothamBold or Enum.Font.GothamMedium
@@ -1270,8 +1290,12 @@ for i,text in ipairs(labels) do
  end)
  b.LayoutOrder=i
  local caption=b:FindFirstChild("ADZControlLabel")
- caption.TextSize=13
- caption.Size=U(1,-16,1,0)
+ caption.TextSize=12
+ caption.Position=px(32,0)
+ caption.Size=U(1,-34,1,0)
+ caption.TextWrapped=true
+ local pic=ui.glyph(b,eventIcons[i],rgb(205,175,118))
+ pic.Position=U(0,9,.5,-9) pic.Size=px(18,18)
  local marker=make("Frame",b,{Name="SelectedBar",Position=U(0,3,.5,-12),Size=px(3,24),BackgroundColor3=rgb(255,202,72),BorderSizePixel=0,Visible=false})
  make("UICorner",marker,{CornerRadius=UDim.new(0,2)})
  eventButtons[i]=b
@@ -1323,7 +1347,7 @@ moreButton("Mở giao diện cài đặt",function() ui.showPage(8) end,"setting
 ui.moreList.CanvasSize=px(0,moreOrder*49)
 local sortButton,periodButton,reloadButton
 
-local sorts={"Mới nhất trước","Ít người nhất trước"}
+local sorts={"Mới nhất","Ít người nhất"}
 sortButton=field(ui.actions,sorts[low and 2 or 1],0,function()
  ui.choose("Thứ tự máy chủ",sorts,low and 2 or 1,function(i)
   low=i==2 sortButton.Text=sorts[i] save() if not running then revision=revision+1 busy=false refresh(false) end
