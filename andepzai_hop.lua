@@ -588,6 +588,19 @@ local function buildUI()
   actionLabel.TextXAlignment=Enum.TextXAlignment.Center
   actionLabel.Size=U(1,-8,1,0) actionLabel.Position=px(4,0)
   actionLabel.TextSize=13
+  local function fitRow()
+   local compact=row.AbsoluteSize.X<340
+   marker.Visible=not compact
+   name.Position=px(compact and 7 or 53,10)
+   meta.Position=px(compact and 7 or 53,35)
+   name.Size=U(1,compact and -91 or -145,0,21)
+   meta.Size=U(1,compact and -91 or -145,0,18)
+   name.TextSize=compact and 12 or 14
+   joinButton.Size=px(compact and 68 or 76,36)
+   joinButton.Position=U(1,compact and -74 or -88,.5,-18)
+  end
+  row:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitRow)
+  fitRow()
   local function highlight()
    local active=joinButton.Text=="Đã chọn"
    ease(edge,.16,{Color=active and gold or rgb(77,96,126),Transparency=active and .05 or .52})
@@ -607,10 +620,16 @@ local function buildUI()
   return row,joinButton
  end
  local filters,results=pane(hop),round(box(hop,px(0,0),px(1,1),rgb(9,14,24),.04),14)
+ local eventList=scroll(filters)
+ eventList.Position=px(6,36)
+ eventList.Size=U(1,-12,1,-190)
+ eventList.ScrollBarThickness=4
+ local actions=box(filters,U(0,6,1,-147),U(1,-12,0,142),ink,1)
+ title(filters,"SỰ KIỆN  /  13",px(12,3),U(1,-20,0,30),12,gold)
  local heading=title(results,"Máy chủ phù hợp",px(14,5),U(1,-28,0,28),15)
  local list=scroll(results)
  list.Position=px(10,39) list.Size=U(1,-20,1,-49)
- local empty=title(results,"Chọn sự kiện để tải danh sách hoặc chọn nhanh bên dưới.",px(16,44),U(1,-32,1,-55),14,muted)
+ local empty=title(results,"Chạm vào sự kiện ở cột trái để tìm máy chủ.",px(16,44),U(1,-32,1,-55),14,muted)
  empty.TextWrapped=true
  empty.TextYAlignment=Enum.TextYAlignment.Top
  for _,card in ipairs({filters,results,info,network,jobBox,shortcuts,gear,battle,goals,detail,itemInventory,bossInfo,moreActions,historyCard,settings,appearance}) do
@@ -761,7 +780,11 @@ local function buildUI()
    right.Position=wide and px(width+13,0) or px(0,259)
    right.Size=wide and U(1,-width-13,1,0) or U(1,0,1,-259)
   end
-  layoutPair(filters,results,241)
+  local leftWidth=wide and 242 or 165
+  filters.Size=U(0,leftWidth,1,0)
+  results.Position=px(leftWidth+9,0)
+  results.Size=U(1,-leftWidth-9,1,0)
+  heading.TextSize=wide and 15 or 13
   layoutPair(info,network,241)
   layoutPair(gear,itemInventory,241)
   layoutPair(battle,bossInfo,241)
@@ -774,7 +797,7 @@ local function buildUI()
  end
  screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
  resize()
-  return {switchFarm=switchFarm,network=network,shortcuts=shortcuts,info=info,jobBox=jobBox,battle=battle,goals=goals,fold=fold,showPage=showPage,appearance=appearance,fallback=fallback,badge=badge,status=status,control=control,serverRow=serverRow,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize,inventoryList=inventoryList,inventoryStatus=inventoryStatus,bossStatus=bossStatus,moreList=moreList,clearHistory=clearVisibleHistory}
+  return {actions=actions,eventList=eventList,switchFarm=switchFarm,network=network,shortcuts=shortcuts,info=info,jobBox=jobBox,battle=battle,goals=goals,fold=fold,showPage=showPage,appearance=appearance,fallback=fallback,badge=badge,status=status,control=control,serverRow=serverRow,filters=filters,list=list,empty=empty,heading=heading,gear=gear,detail=detail,settings=settings,choose=choose,title=title,steps=steps,itemTitle=itemTitle,resize=resize,inventoryList=inventoryList,inventoryStatus=inventoryStatus,bossStatus=bossStatus,moreList=moreList,clearHistory=clearVisibleHistory}
 end
 local ui=buildUI()
 local control,status,badge,list=ui.control,ui.status,ui.badge,ui.list
@@ -1098,7 +1121,7 @@ local function refresh(trigger)
  end
  rows=ready
  latestRows=rows
- ui.heading.Text="Máy chủ phù hợp  /  "..#rows
+ ui.heading.Text="Máy chủ  /  "..#rows
  ui.empty.Visible=#rows==0
  ui.empty.Text=(errors+late>0 and "Một số nguồn chưa phản hồi. Thử đổi nguồn hoặc tải lại." or "Chưa tìm thấy máy chủ phù hợp. Hãy chọn sự kiện khác.")
  local summary=#rows.." máy chủ • "..errors.." lỗi • "..late.." quá hạn • "..(accepted or 0).." nhận / "..(rejected or 0).." bỏ"
@@ -1172,7 +1195,7 @@ local function field(p,s,y,fn,icon,accent)
  local b=control(p,s,px(0,y),U(1,0,0,43),fn,icon,accent)
  if s=="Auto Hop • Tắt" or s=="Tự tải lại script • Tắt" then
   local pad=b:FindFirstChild("ADZControlLabel")
-  if pad then pad.Size=U(1,-108,1,0) pad.TextSize=12 end
+  if pad then pad.Size=U(1,icon and -108 or -62,1,0) pad.TextSize=12 end
   local track=make("Frame",b,{Position=U(1,-48,.5,-10),Size=px(38,20),BorderSizePixel=0,BackgroundColor3=rgb(90,104,126)})
   local dot=make("Frame",track,{Position=px(3,3),Size=px(14,14),BackgroundColor3=rgb(252,253,255),BorderSizePixel=0})
   for _,v in ipairs({track,dot}) do make("UICorner",v,{CornerRadius=UDim.new(1,0)}) end
@@ -1200,7 +1223,7 @@ if not state and preferences.saved then
  low=v.low==true
 end
 if preferences.saved and (preferences.saved.interval==60 or preferences.saved.interval==120) then interval=preferences.saved.interval end
-local event,source,toggle
+local eventButtons,source,toggle={},nil,nil
 local function reset()
  revision=revision+1 busy=false auto=false toggle.Text="Auto Hop • Tắt" clear()
  queued=false
@@ -1210,24 +1233,35 @@ end
 local labels={"Tất cả 13 sự kiện"}
 for i,d in ipairs(EVENT_DEFS) do labels[i+1]=d.Label end
 local function draw()
- event.Text=mode==4 and "Mục tiêu: máy chủ công khai" or "Mục tiêu: "..labels[index+1]
+ for i,b in ipairs(eventButtons) do
+  local active=mode~=4 and i==index+1
+  b.BackgroundTransparency=active and 0 or .58
+  b.ADZControlLabel.TextColor3=active and rgb(255,214,107) or rgb(207,218,234)
+  b.SelectedBar.Visible=active
+  b.ADZControlLabel.Font=active and Enum.Font.GothamBold or Enum.Font.GothamMedium
+ end
  source.Text="Nguồn: "..providers[mode]
 end
-local quick=make("Frame",ui.empty,{Size=U(1,0,0,130),Position=px(0,55),BackgroundTransparency=1})
-for i,id in ipairs({3,5,6}) do
- local key=id
- control(quick,labels[key+1],px(0,(i-1)*44),U(1,0,0,39),function()
-  if running or pending or busy then return end
-  reset() index=key mode=1 draw() save() refresh(false)
- end,"event")
-end
-label(ui.filters,"MỤC TIÊU HOP / BOSS",0)
-event=field(ui.filters,"",23,function()
- if running then status.Text="Dừng nhiệm vụ trước" return end
- ui.choose("Chọn sự kiện",labels,index+1,function(i)
-  reset() index=i-1 if mode==4 then mode=1 end draw() save() refresh(false)
+for i,text in ipairs(labels) do
+ local key=i-1
+ local b=control(ui.eventList,key==0 and "Tất cả sự kiện" or text,px(0,0),U(1,-7,0,44),function()
+  if running or pending then status.Text="Đang có tác vụ khác" return end
+  if busy and index==key and mode~=4 then return end
+  reset()
+  index=key
+  if mode==4 then mode=1 end
+  draw() save() refresh(false)
  end)
-end,"event")
+ b.LayoutOrder=i
+ local caption=b:FindFirstChild("ADZControlLabel")
+ caption.TextSize=13
+ caption.Size=U(1,-16,1,0)
+ local marker=make("Frame",b,{Name="SelectedBar",Position=U(0,3,.5,-12),Size=px(3,24),BackgroundColor3=rgb(255,202,72),BorderSizePixel=0,Visible=false})
+ make("UICorner",marker,{CornerRadius=UDim.new(0,2)})
+ eventButtons[i]=b
+end
+ui.eventList.CanvasSize=px(0,#labels*50-6)
+if index>2 and mode~=4 then ui.eventList.CanvasPosition=Vector2.new(0,(index-2)*50) end
 label(ui.network,"NGUỒN DỮ LIỆU",0)
 source=field(ui.network,"",24,function()
  if running then status.Text="Dừng nhiệm vụ trước" return end
@@ -1235,14 +1269,14 @@ source=field(ui.network,"",24,function()
   reset() mode=i draw() save() refresh(false)
  end)
 end,"source")
-field(ui.filters,"Tải lại danh sách",151,function() refresh(false) end,"refresh",true)
-toggle=field(ui.filters,"Auto Hop • Tắt",204,function()
+field(ui.actions,"Tải lại",49,function() refresh(false) end,"refresh",true)
+toggle=field(ui.actions,"Auto Hop • Tắt",98,function()
  if running or pending then status.Text="Đang thực hiện tác vụ khác" return end
  if busy and not auto then status.Text="Chờ tải xong rồi bật Auto Hop" return end
  if auto then revision=revision+1 busy=false end
  auto=not auto toggle.Text=auto and "Dừng Auto Hop" or "Auto Hop • Tắt"
  if auto then refresh(true) nextPoll=os.clock()+interval else status.Text="Đã dừng Auto Hop" end
-end,"auto")
+end)
 draw()
 local moreOrder=0
 local function moreButton(text,fn,icon,accent)
@@ -1272,13 +1306,14 @@ moreButton("Xóa nhật ký phiên",ui.clearHistory,"bell")
 moreButton("Mở giao diện cài đặt",function() ui.showPage(8) end,"settings")
 ui.moreList.CanvasSize=px(0,moreOrder*49)
 local sortButton,periodButton,reloadButton
-label(ui.filters,"ƯU TIÊN MÁY CHỦ",73)
+
 local sorts={"Mới nhất trước","Ít người nhất trước"}
-sortButton=field(ui.filters,sorts[low and 2 or 1],96,function()
+sortButton=field(ui.actions,sorts[low and 2 or 1],0,function()
  ui.choose("Thứ tự máy chủ",sorts,low and 2 or 1,function(i)
   low=i==2 sortButton.Text=sorts[i] save() if not running then revision=revision+1 busy=false refresh(false) end
  end)
-end,"source")
+end)
+sortButton.ADZControlLabel.TextSize=12
 label(ui.settings,"DỮ LIỆU MÁY CHỦ",0)
 field(ui.settings,"Nguồn và phiên",22,function() ui.showPage(1) end,"server")
 label(ui.settings,"CHU KỲ AUTO HOP",72)
